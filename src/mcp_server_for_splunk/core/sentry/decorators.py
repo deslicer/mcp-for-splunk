@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 
 from .config import is_sentry_initialized, mcp_session_id, mcp_tool_name
+from .spans import set_span_data, set_span_status, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -53,34 +54,34 @@ def trace_mcp_tool(tool_name: str | None = None):
                 token = mcp_tool_name.set(name)
 
                 try:
-                    with sentry_sdk.start_span(
+                    with start_span(
                         op="mcp.tool",
                         name=f"tools/call {name}",
                         description=f"Execute MCP tool: {name}",
                     ) as span:
-                        span.set_data("mcp.tool.name", name)
-                        span.set_data("mcp.method.name", "tools/call")
+                        set_span_data(span, "mcp.tool.name", name)
+                        set_span_data(span, "mcp.method.name", "tools/call")
 
                         session_id = mcp_session_id.get()
                         if session_id:
-                            span.set_data("mcp.session.id", session_id)
+                            set_span_data(span, "mcp.session.id", session_id)
 
                         sanitized_kwargs = _sanitize_kwargs(kwargs)
-                        span.set_data("mcp.tool.arguments", sanitized_kwargs)
+                        set_span_data(span, "mcp.tool.arguments", sanitized_kwargs)
 
                         try:
                             result = await func(*args, **kwargs)
-                            span.set_data("mcp.tool.status", "success")
+                            set_span_data(span, "mcp.tool.status", "success")
 
                             if isinstance(result, dict):
-                                span.set_data("mcp.tool.result_keys", list(result.keys()))
+                                set_span_data(span, "mcp.tool.result_keys", list(result.keys()))
 
                             return result
 
                         except Exception as e:
-                            span.set_data("mcp.tool.status", "error")
-                            span.set_data("mcp.tool.error_type", type(e).__name__)
-                            span.set_status("internal_error")
+                            set_span_data(span, "mcp.tool.status", "error")
+                            set_span_data(span, "mcp.tool.error_type", type(e).__name__)
+                            set_span_status(span, "internal_error")
                             sentry_sdk.capture_exception(e)
                             raise
 
@@ -101,19 +102,19 @@ def trace_mcp_tool(tool_name: str | None = None):
                 token = mcp_tool_name.set(name)
 
                 try:
-                    with sentry_sdk.start_span(
+                    with start_span(
                         op="mcp.tool",
                         name=f"tools/call {name}",
                     ) as span:
-                        span.set_data("mcp.tool.name", name)
+                        set_span_data(span, "mcp.tool.name", name)
 
                         try:
                             result = func(*args, **kwargs)
-                            span.set_data("mcp.tool.status", "success")
+                            set_span_data(span, "mcp.tool.status", "success")
                             return result
                         except Exception as e:
-                            span.set_data("mcp.tool.status", "error")
-                            span.set_status("internal_error")
+                            set_span_data(span, "mcp.tool.status", "error")
+                            set_span_status(span, "internal_error")
                             sentry_sdk.capture_exception(e)
                             raise
                 finally:
@@ -143,25 +144,25 @@ def trace_mcp_resource(resource_uri: str | None = None):
             try:
                 import sentry_sdk
 
-                with sentry_sdk.start_span(
+                with start_span(
                     op="mcp.resource",
                     name=f"resources/read {uri}",
                     description=f"Read MCP resource: {uri}",
                 ) as span:
-                    span.set_data("mcp.resource.uri", uri)
-                    span.set_data("mcp.method.name", "resources/read")
+                    set_span_data(span, "mcp.resource.uri", uri)
+                    set_span_data(span, "mcp.method.name", "resources/read")
 
                     try:
                         result = await func(*args, **kwargs)
-                        span.set_data("mcp.resource.status", "success")
+                        set_span_data(span, "mcp.resource.status", "success")
 
                         if isinstance(result, str):
-                            span.set_data("mcp.resource.size_bytes", len(result.encode()))
+                            set_span_data(span, "mcp.resource.size_bytes", len(result.encode()))
 
                         return result
                     except Exception as e:
-                        span.set_data("mcp.resource.status", "error")
-                        span.set_status("internal_error")
+                        set_span_data(span, "mcp.resource.status", "error")
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 
@@ -176,18 +177,19 @@ def trace_mcp_resource(resource_uri: str | None = None):
             try:
                 import sentry_sdk
 
-                with sentry_sdk.start_span(
+                with start_span(
                     op="mcp.resource",
                     name=f"resources/read {uri}",
                 ) as span:
-                    span.set_data("mcp.resource.uri", uri)
+                    set_span_data(span, "mcp.resource.uri", uri)
 
                     try:
                         result = func(*args, **kwargs)
-                        span.set_data("mcp.resource.status", "success")
+                        set_span_data(span, "mcp.resource.status", "success")
                         return result
                     except Exception as e:
-                        span.set_data("mcp.resource.status", "error")
+                        set_span_data(span, "mcp.resource.status", "error")
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 
@@ -213,12 +215,12 @@ def trace_splunk_operation(operation: str):
             try:
                 import sentry_sdk
 
-                with sentry_sdk.start_span(
+                with start_span(
                     op="splunk.api",
                     name=f"splunk/{operation}",
                     description=f"Splunk operation: {operation}",
                 ) as span:
-                    span.set_data("splunk.operation", operation)
+                    set_span_data(span, "splunk.operation", operation)
 
                     query = kwargs.get("query")
                     if not query and args:
@@ -231,27 +233,27 @@ def trace_splunk_operation(operation: str):
                             query = first_arg
 
                     if query and isinstance(query, str):
-                        span.set_data(
+                        set_span_data(span,
                             "splunk.query_preview", query[:200] if len(query) > 200 else query
                         )
-                        span.set_data("splunk.query_length", len(query))
+                        set_span_data(span, "splunk.query_length", len(query))
 
                     try:
                         result = await func(*args, **kwargs)
-                        span.set_data("splunk.status", "success")
+                        set_span_data(span, "splunk.status", "success")
 
                         if isinstance(result, dict):
                             if "results" in result and isinstance(result["results"], list):
-                                span.set_data("splunk.result_count", len(result["results"]))
+                                set_span_data(span, "splunk.result_count", len(result["results"]))
                             elif "count" in result:
-                                span.set_data("splunk.result_count", result["count"])
+                                set_span_data(span, "splunk.result_count", result["count"])
 
                         return result
 
                     except Exception as e:
-                        span.set_data("splunk.status", "error")
-                        span.set_data("splunk.error_type", type(e).__name__)
-                        span.set_status("internal_error")
+                        set_span_data(span, "splunk.status", "error")
+                        set_span_data(span, "splunk.error_type", type(e).__name__)
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 
@@ -266,18 +268,19 @@ def trace_splunk_operation(operation: str):
             try:
                 import sentry_sdk
 
-                with sentry_sdk.start_span(
+                with start_span(
                     op="splunk.api",
                     name=f"splunk/{operation}",
                 ) as span:
-                    span.set_data("splunk.operation", operation)
+                    set_span_data(span, "splunk.operation", operation)
 
                     try:
                         result = func(*args, **kwargs)
-                        span.set_data("splunk.status", "success")
+                        set_span_data(span, "splunk.status", "success")
                         return result
                     except Exception as e:
-                        span.set_data("splunk.status", "error")
+                        set_span_data(span, "splunk.status", "error")
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 

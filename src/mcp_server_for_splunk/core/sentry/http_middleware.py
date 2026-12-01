@@ -1,6 +1,7 @@
 """Sentry HTTP middleware for request tracing."""
 
 import logging
+import os
 import time
 import uuid
 from typing import cast
@@ -11,6 +12,7 @@ from starlette.responses import Response
 
 from .config import is_sentry_initialized, mcp_request_id, mcp_session_id
 from .context import add_breadcrumb
+from .spans import set_span_data, set_span_status, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -63,22 +65,20 @@ class SentryHTTPMiddleware(BaseHTTPMiddleware):
         start_time = time.perf_counter()
 
         try:
-            with sentry_sdk.start_transaction(
-                op="http.server",
-                name=transaction_name,
-                source="route",
-            ) as transaction:
-                transaction.set_tag("mcp.transport", "http")
+            with start_span(name=transaction_name, op="http.server") as transaction:
+                scope = sentry_sdk.get_isolation_scope()
+                scope.set_tag("mcp.transport", "http")
                 if session_id:
-                    transaction.set_tag("mcp.session.id", session_id)
-                transaction.set_tag("mcp.request.id", request_id)
+                    scope.set_tag("mcp.session.id", session_id)
+                scope.set_tag("mcp.request.id", request_id)
 
-                transaction.set_data("http.method", method)
-                transaction.set_data("http.url", str(request.url))
-                transaction.set_data("http.path", path)
+                set_span_data(transaction, "http.method", method)
+                # Prefer path over full URL so query-string secrets never leave the host
+                # when SENTRY_SEND_PII is off (data_collection does not scrub span attrs).
+                set_span_data(transaction, "http.path", path)
 
-                if request.client:
-                    transaction.set_data("client.ip", request.client.host)
+                if request.client and os.getenv("SENTRY_SEND_PII", "false").lower() == "true":
+                    set_span_data(transaction, "client.ip", request.client.host)
 
                 add_breadcrumb(
                     message=f"HTTP {method} {path}",
@@ -90,15 +90,15 @@ class SentryHTTPMiddleware(BaseHTTPMiddleware):
                 response = cast(Response, await call_next(request))
 
                 duration_ms = (time.perf_counter() - start_time) * 1000
-                transaction.set_data("http.status_code", response.status_code)
-                transaction.set_data("http.duration_ms", round(duration_ms, 2))
+                set_span_data(transaction, "http.status_code", response.status_code)
+                set_span_data(transaction, "http.duration_ms", round(duration_ms, 2))
 
                 if response.status_code >= 500:
-                    transaction.set_status("internal_error")
+                    set_span_status(transaction, "internal_error")
                 elif response.status_code >= 400:
-                    transaction.set_status("invalid_argument")
+                    set_span_status(transaction, "invalid_argument")
                 else:
-                    transaction.set_status("ok")
+                    set_span_status(transaction, "ok")
 
                 return response
 

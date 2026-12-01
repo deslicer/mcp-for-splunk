@@ -11,6 +11,7 @@ from .config import (
     mcp_request_id,
     mcp_session_id,
 )
+from .spans import set_span_data, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +24,11 @@ def mcp_span(op: str, name: str, description: str | None = None, **attributes: A
         return
 
     try:
-        import sentry_sdk
-
-        with sentry_sdk.start_span(op=op, name=name, description=description) as span:
+        with start_span(name=name, op=op, description=description) as span:
             for key, value in attributes.items():
                 if value:
-                    span.set_data(f"mcp.{key}" if not key.startswith("mcp.") else key, value)
+                    attr_key = f"mcp.{key}" if not key.startswith("mcp.") else key
+                    set_span_data(span, attr_key, value)
             yield span
 
     except Exception as e:
@@ -59,15 +59,15 @@ def set_mcp_context(
         if request_id:
             mcp_request_id.set(request_id)
 
-        with sentry_sdk.configure_scope() as scope:
-            if session_id:
-                scope.set_tag("mcp.session.id", session_id)
-            if request_id:
-                scope.set_tag("mcp.request.id", request_id)
-            if user_id:
-                scope.set_user({"id": user_id})
-            if extra:
-                scope.set_context("mcp", extra)
+        scope = sentry_sdk.get_isolation_scope()
+        if session_id:
+            scope.set_tag("mcp.session.id", session_id)
+        if request_id:
+            scope.set_tag("mcp.request.id", request_id)
+        if user_id:
+            scope.set_user({"id": user_id})
+        if extra:
+            scope.set_context("mcp", extra)
 
     except Exception as e:
         logger.debug("Error setting MCP context: %s", e)
@@ -94,7 +94,7 @@ def capture_mcp_error(
     try:
         import sentry_sdk
 
-        with sentry_sdk.push_scope() as scope:
+        with sentry_sdk.new_scope() as scope:
             scope.set_tag("mcp.error.source", "manual")
 
             if tool_name:

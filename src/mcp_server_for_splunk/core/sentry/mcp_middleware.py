@@ -12,6 +12,7 @@ from mcp_server_for_splunk.core.tool_mcp_result import is_tool_error_result
 
 from .config import is_sentry_initialized
 from .context import add_breadcrumb, set_mcp_context
+from .spans import set_span_data, set_span_status, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,8 @@ class SentryMCPMiddleware(Middleware):
         method = getattr(context, "method", "unknown")
         session_id = getattr(context, "session_id", None)
 
+        # Isolation-scope tags apply to stdio and HTTP (SDK 3 has no
+        # before_send_transaction). Also stamp the active span attribute below.
         set_mcp_context(session_id=session_id)
 
         span_op = self._get_span_op(method)
@@ -44,14 +47,19 @@ class SentryMCPMiddleware(Middleware):
         start_time = time.perf_counter()
 
         try:
-            with sentry_sdk.start_span(
+            with start_span(
                 op=span_op,
                 name=span_name,
                 description=f"MCP method: {method}",
             ) as span:
-                span.set_data("mcp.method.name", method)
+                set_span_data(span, "mcp.method.name", method)
                 if session_id:
-                    span.set_data("mcp.session.id", session_id)
+                    set_span_data(span, "mcp.session.id", session_id)
+                    # Best-effort: reinforce isolation-scope tag for nested/child spans.
+                    try:
+                        sentry_sdk.get_isolation_scope().set_tag("mcp.session.id", session_id)
+                    except Exception as e:
+                        logger.debug("Failed to set mcp.session.id isolation tag: %s", e)
 
                 self._set_method_specific_data(span, context)
 
@@ -66,10 +74,10 @@ class SentryMCPMiddleware(Middleware):
                     result = await call_next(context)
 
                     duration_ms = (time.perf_counter() - start_time) * 1000
-                    span.set_data("mcp.duration_ms", round(duration_ms, 2))
+                    set_span_data(span, "mcp.duration_ms", round(duration_ms, 2))
                     failed = is_tool_error_result(result)
-                    span.set_data("mcp.status", "error" if failed else "success")
-                    span.set_status("internal_error" if failed else "ok")
+                    set_span_data(span, "mcp.status", "error" if failed else "success")
+                    set_span_status(span, "internal_error" if failed else "ok")
 
                     self._set_result_metadata(span, result)
 
@@ -77,15 +85,15 @@ class SentryMCPMiddleware(Middleware):
 
                 except Exception as e:
                     duration_ms = (time.perf_counter() - start_time) * 1000
-                    span.set_data("mcp.duration_ms", round(duration_ms, 2))
+                    set_span_data(span, "mcp.duration_ms", round(duration_ms, 2))
                     if is_session_disconnect_error(e):
-                        span.set_data("mcp.status", "client_disconnect")
-                        span.set_status("cancelled")
+                        set_span_data(span, "mcp.status", "client_disconnect")
+                        set_span_status(span, "cancelled")
                     else:
-                        span.set_data("mcp.status", "error")
-                        span.set_data("mcp.error.type", type(e).__name__)
-                        span.set_data("mcp.error.message", str(e)[:500])
-                        span.set_status("internal_error")
+                        set_span_data(span, "mcp.status", "error")
+                        set_span_data(span, "mcp.error.type", type(e).__name__)
+                        set_span_data(span, "mcp.error.message", str(e)[:500])
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                     raise
 
@@ -144,7 +152,7 @@ class SentryMCPMiddleware(Middleware):
                     params = {k: v for k, v in message.__dict__.items() if not k.startswith("_")}
 
             if not params:
-                span.set_data("request.params", None)
+                set_span_data(span, "request.params", None)
                 return
 
             method = getattr(context, "method", "")
@@ -154,50 +162,50 @@ class SentryMCPMiddleware(Middleware):
                     "keys": list(params.keys()) if isinstance(params, dict) else [],
                     "type": type(params).__name__,
                 }
-                span.set_data("request.params_summary", params_summary)
+                set_span_data(span, "request.params_summary", params_summary)
             except Exception as e:
                 logger.debug("Error setting params summary: %s", e)
 
             if method == "tools/call":
                 tool_name = params.get("name", "unknown")
-                span.set_data("mcp.tool.name", tool_name)
+                set_span_data(span, "mcp.tool.name", tool_name)
 
                 if "arguments" in params:
                     args = params["arguments"]
                     if isinstance(args, dict):
                         sanitized = self._sanitize_params(args)
-                        span.set_data("mcp.tool.arguments", sanitized)
+                        set_span_data(span, "mcp.tool.arguments", sanitized)
                         try:
                             request_body = json.dumps(sanitized, default=str)[:2000]
-                            span.set_data("request.body", request_body)
+                            set_span_data(span, "request.body", request_body)
                         except Exception:
-                            span.set_data("request.body", str(sanitized)[:2000])
+                            set_span_data(span, "request.body", str(sanitized)[:2000])
                     else:
-                        span.set_data("mcp.tool.arguments", str(args)[:500])
-                        span.set_data("request.body", str(args)[:2000])
+                        set_span_data(span, "mcp.tool.arguments", str(args)[:500])
+                        set_span_data(span, "request.body", str(args)[:2000])
                 else:
-                    span.set_data("mcp.tool.arguments", "{}")
-                    span.set_data("request.body", "{}")
+                    set_span_data(span, "mcp.tool.arguments", "{}")
+                    set_span_data(span, "request.body", "{}")
 
             elif method == "resources/read":
                 if "uri" in params:
-                    span.set_data("mcp.resource.uri", params["uri"])
-                    span.set_data("request.uri", params["uri"])
+                    set_span_data(span, "mcp.resource.uri", params["uri"])
+                    set_span_data(span, "request.uri", params["uri"])
 
             elif method == "prompts/get":
                 if "name" in params:
-                    span.set_data("mcp.prompt.name", params["name"])
+                    set_span_data(span, "mcp.prompt.name", params["name"])
                 if "arguments" in params:
                     sanitized = self._sanitize_params(params.get("arguments", {}))
-                    span.set_data("mcp.prompt.arguments", sanitized)
+                    set_span_data(span, "mcp.prompt.arguments", sanitized)
                     try:
-                        span.set_data("request.body", json.dumps(sanitized, default=str)[:2000])
+                        set_span_data(span, "request.body", json.dumps(sanitized, default=str)[:2000])
                     except Exception as e:
                         logger.debug("Error setting prompt request.body: %s", e)
 
             try:
                 sanitized_params = self._sanitize_params(params) if isinstance(params, dict) else {}
-                span.set_data(
+                set_span_data(span,
                     "request.full_params", json.dumps(sanitized_params, default=str)[:4000]
                 )
             except Exception as e:
@@ -205,58 +213,58 @@ class SentryMCPMiddleware(Middleware):
 
         except Exception as e:
             logger.debug("Error setting method-specific data: %s", e)
-            span.set_data("request.error", str(e)[:200])
+            set_span_data(span, "request.error", str(e)[:200])
 
     def _set_result_metadata(self, span, result: Any):
         """Set result metadata on the span with response body preview."""
         try:
             if result is None:
-                span.set_data("mcp.result.type", "null")
-                span.set_data("response.body", "null")
-                span.set_data("response.status", "success")
+                set_span_data(span, "mcp.result.type", "null")
+                set_span_data(span, "response.body", "null")
+                set_span_data(span, "response.status", "success")
                 return
 
-            span.set_data("mcp.result.type", type(result).__name__)
-            span.set_data("response.status", "error" if is_tool_error_result(result) else "success")
+            set_span_data(span, "mcp.result.type", type(result).__name__)
+            set_span_data(span, "response.status", "error" if is_tool_error_result(result) else "success")
 
             if isinstance(result, dict):
-                span.set_data("mcp.result.keys", list(result.keys())[:20])
+                set_span_data(span, "mcp.result.keys", list(result.keys())[:20])
 
                 if "error" in result:
-                    span.set_data("mcp.result.has_error", True)
-                    span.set_data("response.status", "error")
+                    set_span_data(span, "mcp.result.has_error", True)
+                    set_span_data(span, "response.status", "error")
                 if "content" in result:
                     content = result["content"]
                     if isinstance(content, list):
-                        span.set_data("mcp.result.content_count", len(content))
+                        set_span_data(span, "mcp.result.content_count", len(content))
                         if content and len(content) > 0:
                             first_item = content[0]
                             if isinstance(first_item, dict) and "text" in first_item:
                                 text = first_item["text"]
                                 if isinstance(text, str):
-                                    span.set_data("response.content_preview", text[:1000])
+                                    set_span_data(span, "response.content_preview", text[:1000])
                     elif isinstance(content, str):
-                        span.set_data("mcp.result.content_length", len(content))
-                        span.set_data("response.content_preview", content[:1000])
+                        set_span_data(span, "mcp.result.content_length", len(content))
+                        set_span_data(span, "response.content_preview", content[:1000])
 
                 try:
                     sanitized_result = self._sanitize_result(result)
                     response_json = json.dumps(sanitized_result, default=str)
-                    span.set_data("response.body", response_json[:4000])
-                    span.set_data("response.body_size", len(response_json))
+                    set_span_data(span, "response.body", response_json[:4000])
+                    set_span_data(span, "response.body_size", len(response_json))
                 except Exception:
-                    span.set_data("response.body", str(result)[:2000])
+                    set_span_data(span, "response.body", str(result)[:2000])
 
             elif isinstance(result, list):
-                span.set_data("mcp.result.length", len(result))
+                set_span_data(span, "mcp.result.length", len(result))
                 try:
-                    span.set_data("response.body", json.dumps(result, default=str)[:2000])
+                    set_span_data(span, "response.body", json.dumps(result, default=str)[:2000])
                 except Exception:
-                    span.set_data("response.body", f"[list with {len(result)} items]")
+                    set_span_data(span, "response.body", f"[list with {len(result)} items]")
 
             elif isinstance(result, str):
-                span.set_data("mcp.result.length", len(result))
-                span.set_data("response.body", result[:2000])
+                set_span_data(span, "mcp.result.length", len(result))
+                set_span_data(span, "response.body", result[:2000])
 
             else:
                 try:
@@ -266,14 +274,14 @@ class SentryMCPMiddleware(Middleware):
                         }
                         sanitized = self._sanitize_result(result_dict)
                         response_json = json.dumps(sanitized, default=str)[:4000]
-                        span.set_data("response.body", response_json)
+                        set_span_data(span, "response.body", response_json)
                     else:
-                        span.set_data("response.body", str(result)[:2000])
+                        set_span_data(span, "response.body", str(result)[:2000])
                 except Exception:
-                    span.set_data("response.body", str(result)[:2000])
+                    set_span_data(span, "response.body", str(result)[:2000])
 
         except Exception as e:
-            span.set_data("response.error", str(e)[:200])
+            set_span_data(span, "response.error", str(e)[:200])
 
     def _sanitize_params(self, params: dict) -> dict[str, Any]:
         """Sanitize parameters to remove sensitive values."""

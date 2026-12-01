@@ -29,6 +29,7 @@ from .decorators import (
 )
 from .http_middleware import SentryHTTPMiddleware
 from .mcp_middleware import SentryMCPMiddleware, create_sentry_middlewares
+from .spans import set_span_data, set_span_status, start_span
 
 __all__ = [
     # Config
@@ -54,4 +55,8 @@ __all__ = [
     "SentryHTTPMiddleware",
     "SentryMCPMiddleware",
     "create_sentry_middlewares",
+    # Spans (sentry-sdk 3 helpers)
+    "start_span",
+    "set_span_data",
+    "set_span_status",
 ]

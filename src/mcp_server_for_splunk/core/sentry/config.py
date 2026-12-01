@@ -6,7 +6,7 @@ import logging
 import os
 from contextvars import ContextVar
 from importlib.metadata import PackageNotFoundError, version
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sentry_sdk._types import Event, Hint
@@ -50,6 +50,42 @@ def is_sentry_enabled() -> bool:
     return bool(dsn)
 
 
+def _restricted_data_collection() -> dict[str, Any]:
+    """Approximate previous send_default_pii=False behaviour under sentry-sdk 3."""
+    return {
+        "user_info": False,
+        "http_bodies": [],
+        "graphql": {
+            "document": False,
+            "variables": False,
+        },
+        "gen_ai": {
+            "inputs": False,
+            "outputs": False,
+        },
+        "mcp": {
+            "inputs": False,
+            "outputs": False,
+        },
+        "database_query_data": False,
+        "queues": False,
+        "http_headers": {
+            "request": {
+                "mode": "denylist",
+                "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+        },
+        "cookies": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+        "url_query_params": {
+            "mode": "denylist",
+            "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+        },
+    }
+
+
 def init_sentry() -> bool:
     """Initialize Sentry SDK. Returns True if initialized successfully."""
     global _sentry_initialized  # noqa: PLW0603 - read through is_sentry_initialized
@@ -83,12 +119,26 @@ def init_sentry() -> bool:
         environment = os.getenv("SENTRY_ENVIRONMENT", "development")
         release = os.getenv("SENTRY_RELEASE") or _default_sentry_release()
         traces_sample_rate = float(os.getenv("SENTRY_TRACES_SAMPLE_RATE", "1.0"))
-        profiles_sample_rate = float(os.getenv("SENTRY_PROFILES_SAMPLE_RATE", "0.1"))
+        # sentry-sdk 3 replaced transaction profiling with continuous profiling.
+        profile_session_sample_rate = float(
+            os.getenv(
+                "SENTRY_PROFILE_SESSION_SAMPLE_RATE",
+                os.getenv("SENTRY_PROFILES_SAMPLE_RATE", "0.1"),
+            )
+        )
         debug = os.getenv("SENTRY_DEBUG", "false").lower() == "true"
+        send_pii = os.getenv("SENTRY_SEND_PII", "false").lower() == "true"
+        # sentry-sdk 3 removed init(enable_logs=...). Logging capture is controlled by
+        # whether LoggingIntegration is registered (SENTRY_ENABLE_LOGS, default true).
         enable_logs = os.getenv("SENTRY_ENABLE_LOGS", "true").lower() == "true"
 
         def traces_sampler(sampling_context: dict) -> float:
             """Custom sampler - always trace MCP/tool ops, lower rate for health checks."""
+            # Respect inbound W3C/Sentry sampling so propagated traces stay complete.
+            parent_sampled = sampling_context.get("parent_sampled")
+            if parent_sampled is not None:
+                return 1.0 if parent_sampled else 0.0
+
             ctx = sampling_context.get("transaction_context", {})
             name = ctx.get("name", "")
             op = ctx.get("op", "")
@@ -99,35 +149,43 @@ def init_sentry() -> bool:
                 return 0.01
             return traces_sample_rate
 
-        sentry_sdk.init(
-            dsn=dsn,
-            environment=environment,
-            release=release,
-            debug=debug,
-            traces_sampler=traces_sampler,
-            profiles_sample_rate=profiles_sample_rate,
-            enable_logs=enable_logs,
-            auto_session_tracking=True,
-            send_default_pii=os.getenv("SENTRY_SEND_PII", "false").lower() == "true",
-            integrations=[
-                *([MCPIntegration()] if _mcp_integration_available else []),
-                AsyncioIntegration(),
-                StarletteIntegration(
-                    transaction_style="endpoint",
-                    failed_request_status_codes={400, 401, 403, 404, 500, 502, 503},
-                ),
-                HttpxIntegration(),
+        integrations: list[Any] = [
+            *([MCPIntegration()] if _mcp_integration_available else []),
+            AsyncioIntegration(),
+            StarletteIntegration(
+                failed_request_status_codes={400, 401, 403, 404, 500, 502, 503},
+            ),
+            HttpxIntegration(),
+        ]
+        if enable_logs:
+            integrations.append(
                 LoggingIntegration(
-                    sentry_logs_level=logging.INFO,
                     level=logging.INFO,
                     event_level=logging.ERROR,
-                ),
-            ],
-            attach_stacktrace=True,
-            max_breadcrumbs=100,
-            before_send=_before_send_hook,
-            before_send_transaction=_before_send_transaction_hook,
-        )
+                    breadcrumb_level=logging.INFO,
+                )
+            )
+
+        init_kwargs: dict[str, Any] = {
+            "dsn": dsn,
+            "environment": environment,
+            "release": release,
+            "debug": debug,
+            "traces_sampler": traces_sampler,
+            "profile_session_sample_rate": profile_session_sample_rate,
+            "auto_session_tracking": True,
+            "integrations": integrations,
+            "attach_stacktrace": True,
+            "max_breadcrumbs": 100,
+            # SDK 3 removed before_send_transaction. Session/request tags for traces
+            # come from isolation-scope tags (set_mcp_context / HTTP middleware) and
+            # per-span attributes; error events still go through before_send.
+            "before_send": _before_send_hook,
+        }
+        if not send_pii:
+            init_kwargs["data_collection"] = _restricted_data_collection()
+
+        sentry_sdk.init(**init_kwargs)
 
         _sentry_initialized = True
         logger.info(
@@ -177,16 +235,3 @@ def _before_send_hook(event: Event, hint: Hint) -> Event | None:
 
     return event
 
-
-def _before_send_transaction_hook(event: Event, hint: Hint) -> Event | None:
-    """Enrich transaction events with MCP metadata."""
-    try:
-        session_id = mcp_session_id.get()
-        if session_id:
-            if "tags" not in event:
-                event["tags"] = {}
-            event["tags"]["mcp.session.id"] = session_id
-    except Exception as e:
-        logger.debug("Error enriching transaction: %s", e)
-
-    return event
