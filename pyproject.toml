@@ -1,6 +1,6 @@
 [project]
 name = "mcp-server-for-splunk"
-version = "0.7.2"
+version = "0.7.3"
 description = "Open-source Splunk MCP server (Model Context Protocol) for Splunk Enterprise and Splunk Cloud"
 readme = "README.md"
 requires-python = ">=3.11.5"
@@ -58,7 +58,7 @@ dev = [
 # Pull in the ITSI MCP server alongside the core mcp-server-for-splunk
 # distribution. End users: `pip install "mcp-server-for-splunk[itsi]"`.
 itsi = [
-"mcp-itsi-server>=0.2.1",
+"mcp-itsi-server>=0.2.0",
 ]
 test = [
 "pytest>=9.2.0",
