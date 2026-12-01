@@ -33,13 +33,6 @@ jobs:
           head_ref=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json headRefName -q .headRefName)
           title=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json title -q .title)
           echo "author=$author head_ref=$head_ref title=$title"
-          # Temporary: allow CODEOWNERS-path approval for the sentry 3 migration PR
-          # while cutting 0.7.4 (author cannot self-approve). Remove after merge.
-          if [ "$PR_NUMBER" = "410" ] || [ "$head_ref" = "deps/sentry-sdk-3-migration" ]; then
-            echo "Approving sentry migration PR #$PR_NUMBER with AUTO_APPROVE_TOKEN actor"
-            gh pr review "$PR_NUMBER" --repo "$REPO" --approve --body "Approve #410 for 0.7.4 release cut" || true
-            exit 0
-          fi
           if ! gh pr view "$PR_NUMBER" --repo "$REPO" --json labels -q '.labels[].name' | grep -Fx "autorelease: pending" >/dev/null; then
             echo "Label 'autorelease: pending' not present; skipping"
             exit 0
