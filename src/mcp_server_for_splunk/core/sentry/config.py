@@ -128,6 +128,9 @@ def init_sentry() -> bool:
         )
         debug = os.getenv("SENTRY_DEBUG", "false").lower() == "true"
         send_pii = os.getenv("SENTRY_SEND_PII", "false").lower() == "true"
+        # sentry-sdk 3 removed init(enable_logs=...). Logging capture is controlled by
+        # whether LoggingIntegration is registered (SENTRY_ENABLE_LOGS, default true).
+        enable_logs = os.getenv("SENTRY_ENABLE_LOGS", "true").lower() == "true"
 
         def traces_sampler(sampling_context: dict) -> float:
             """Custom sampler - always trace MCP/tool ops, lower rate for health checks."""
@@ -141,6 +144,23 @@ def init_sentry() -> bool:
                 return 0.01
             return traces_sample_rate
 
+        integrations: list[Any] = [
+            *([MCPIntegration()] if _mcp_integration_available else []),
+            AsyncioIntegration(),
+            StarletteIntegration(
+                failed_request_status_codes={400, 401, 403, 404, 500, 502, 503},
+            ),
+            HttpxIntegration(),
+        ]
+        if enable_logs:
+            integrations.append(
+                LoggingIntegration(
+                    level=logging.INFO,
+                    event_level=logging.ERROR,
+                    breadcrumb_level=logging.INFO,
+                )
+            )
+
         init_kwargs: dict[str, Any] = {
             "dsn": dsn,
             "environment": environment,
@@ -149,21 +169,12 @@ def init_sentry() -> bool:
             "traces_sampler": traces_sampler,
             "profile_session_sample_rate": profile_session_sample_rate,
             "auto_session_tracking": True,
-            "integrations": [
-                *([MCPIntegration()] if _mcp_integration_available else []),
-                AsyncioIntegration(),
-                StarletteIntegration(
-                    failed_request_status_codes={400, 401, 403, 404, 500, 502, 503},
-                ),
-                HttpxIntegration(),
-                LoggingIntegration(
-                    level=logging.INFO,
-                    event_level=logging.ERROR,
-                    breadcrumb_level=logging.INFO,
-                ),
-            ],
+            "integrations": integrations,
             "attach_stacktrace": True,
             "max_breadcrumbs": 100,
+            # SDK 3 removed before_send_transaction. Session/request tags for traces
+            # come from isolation-scope tags (set_mcp_context / HTTP middleware) and
+            # per-span attributes; error events still go through before_send.
             "before_send": _before_send_hook,
         }
         if not send_pii:

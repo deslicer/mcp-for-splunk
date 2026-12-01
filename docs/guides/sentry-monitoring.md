@@ -122,7 +122,7 @@ Every span includes MCP context:
 | `SENTRY_TRACES_SAMPLE_RATE` | Traces sampling rate (0.0-1.0) | `1.0` |
 | `SENTRY_PROFILE_SESSION_SAMPLE_RATE` | Continuous profiling session sample rate (0.0-1.0). `SENTRY_PROFILES_SAMPLE_RATE` is still read as a fallback. | `0.1` |
 | `SENTRY_DEBUG` | Enable debug mode | `false` |
-| `SENTRY_ENABLE_LOGS` | Enable Sentry Logs feature | `true` |
+| `SENTRY_ENABLE_LOGS` | Register `LoggingIntegration` so Python logs become Sentry breadcrumbs/events (SDK 3 has no `init(enable_logs=...)`) | `true` |
 | `SENTRY_SEND_PII` | Include tool inputs/outputs in traces. Enabling it sends request data to Sentry | `false` |
 
 ### Smart Sampling
@@ -134,55 +134,45 @@ The integration uses intelligent sampling:
 - **Splunk operations**: Higher sampling rate (1.5x base rate)
 - **Health checks**: Very low sampling (1%)
 
-## 📝 Sentry Logs
+## 📝 Logging integration
 
-The MCP server captures Python logs to Sentry's Logs feature, enabling centralized log search and analysis.
+When `SENTRY_ENABLE_LOGS=true` (default), the server registers Sentry's
+`LoggingIntegration` so Python logging becomes breadcrumbs and error events.
+sentry-sdk 3 removed `init(enable_logs=...)`; this env var is the SDK 3
+equivalent (integration on/off).
 
 ### How It Works
 
 ```python
 import logging
 
-# All your existing Python logging is captured automatically
+# Existing Python logging is captured when LoggingIntegration is registered
 logger = logging.getLogger(__name__)
 
-# INFO+ logs → Sent to Sentry Logs (searchable/filterable)
+# INFO+ logs → breadcrumbs
 logger.info("Tool executed", extra={"tool_name": "splunk_search", "duration_ms": 150})
 
-# ERROR+ logs → Create error events AND sent to Sentry Logs
+# ERROR+ logs → error events (and breadcrumbs)
 logger.error("Tool failed", extra={"tool_name": "splunk_search", "error": "timeout"})
 ```
 
 ### Log Levels
 
-| Log Level | Sentry Logs | Error Events | Breadcrumbs |
-|-----------|-------------|--------------|-------------|
-| `DEBUG` | ❌ | ❌ | ❌ |
-| `INFO` | ✅ | ❌ | ✅ |
-| `WARNING` | ✅ | ❌ | ✅ |
-| `ERROR` | ✅ | ✅ | ✅ |
-| `CRITICAL` | ✅ | ✅ | ✅ |
+| Log Level | Breadcrumbs | Error Events |
+|-----------|-------------|--------------|
+| `DEBUG` | ❌ | ❌ |
+| `INFO` | ✅ | ❌ |
+| `WARNING` | ✅ | ❌ |
+| `ERROR` | ✅ | ✅ |
+| `CRITICAL` | ✅ | ✅ |
 
-### Searchable Attributes
-
-Extra fields become searchable attributes in Sentry:
-
-```python
-logger.info("MCP tool call", extra={
-    "mcp.tool.name": "splunk_search",
-    "mcp.session.id": "session_123",
-    "duration_ms": 250,
-    "result_count": 100
-})
-```
-
-Search in Sentry: `mcp.tool.name:splunk_search duration_ms:>200`
-
-### Disable Logs
+### Disable logging capture
 
 ```bash
 SENTRY_ENABLE_LOGS=false
 ```
+
+This skips registering `LoggingIntegration` at init time.
 
 ## 📊 Session Tracking & Release Health
 

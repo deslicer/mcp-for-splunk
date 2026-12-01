@@ -189,6 +189,7 @@ def trace_mcp_resource(resource_uri: str | None = None):
                         return result
                     except Exception as e:
                         set_span_data(span, "mcp.resource.status", "error")
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 
@@ -279,6 +280,7 @@ def trace_splunk_operation(operation: str):
                         return result
                     except Exception as e:
                         set_span_data(span, "splunk.status", "error")
+                        set_span_status(span, "internal_error")
                         sentry_sdk.capture_exception(e)
                         raise
 

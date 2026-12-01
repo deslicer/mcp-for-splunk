@@ -1,6 +1,7 @@
 """Sentry HTTP middleware for request tracing."""
 
 import logging
+import os
 import time
 import uuid
 from typing import cast
@@ -72,10 +73,11 @@ class SentryHTTPMiddleware(BaseHTTPMiddleware):
                 scope.set_tag("mcp.request.id", request_id)
 
                 set_span_data(transaction, "http.method", method)
-                set_span_data(transaction, "http.url", str(request.url))
+                # Prefer path over full URL so query-string secrets never leave the host
+                # when SENTRY_SEND_PII is off (data_collection does not scrub span attrs).
                 set_span_data(transaction, "http.path", path)
 
-                if request.client:
+                if request.client and os.getenv("SENTRY_SEND_PII", "false").lower() == "true":
                     set_span_data(transaction, "client.ip", request.client.host)
 
                 add_breadcrumb(

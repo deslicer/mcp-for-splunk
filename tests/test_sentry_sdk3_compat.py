@@ -24,6 +24,33 @@ def test_init_sentry_with_sdk3(sentry_dsn, monkeypatch):
     assert config.is_sentry_initialized() is True
 
 
+def test_enable_logs_gates_logging_integration(sentry_dsn, monkeypatch):
+    pytest.importorskip("sentry_sdk")
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    import mcp_server_for_splunk.core.sentry.config as config
+
+    monkeypatch.setenv("SENTRY_ENABLE_LOGS", "false")
+    monkeypatch.setattr(config, "_sentry_initialized", False)
+
+    captured: dict = {}
+
+    def fake_init(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(config.sentry_sdk, "init", fake_init)
+    assert config.init_sentry() is True
+    integrations = captured.get("integrations") or []
+    assert not any(isinstance(i, LoggingIntegration) for i in integrations)
+
+    monkeypatch.setenv("SENTRY_ENABLE_LOGS", "true")
+    monkeypatch.setattr(config, "_sentry_initialized", False)
+    captured.clear()
+    assert config.init_sentry() is True
+    integrations = captured.get("integrations") or []
+    assert any(isinstance(i, LoggingIntegration) for i in integrations)
+
+
 def test_span_helpers_use_sdk3_apis(sentry_dsn, monkeypatch):
     pytest.importorskip("sentry_sdk")
 
@@ -43,8 +70,10 @@ def test_span_helpers_use_sdk3_apis(sentry_dsn, monkeypatch):
         assert span.status == "ok"
 
 
-def test_set_mcp_context_and_capture_use_new_scope_apis(sentry_dsn, monkeypatch):
+def test_set_mcp_context_sets_isolation_scope_session_tag(sentry_dsn, monkeypatch):
+    """stdio traces rely on isolation-scope tags (no before_send_transaction in SDK 3)."""
     pytest.importorskip("sentry_sdk")
+    import sentry_sdk
 
     import mcp_server_for_splunk.core.sentry.config as config
     from mcp_server_for_splunk.core.sentry.context import capture_mcp_error, set_mcp_context
@@ -53,7 +82,43 @@ def test_set_mcp_context_and_capture_use_new_scope_apis(sentry_dsn, monkeypatch)
     assert config.init_sentry() is True
 
     set_mcp_context(session_id="s1", request_id="r1", user_id="u1", extra={"k": "v"})
+    tags = sentry_sdk.get_isolation_scope()._tags
+    assert tags.get("mcp.session.id") == "s1"
+    assert tags.get("mcp.request.id") == "r1"
+
     try:
         raise RuntimeError("compat boom")
     except RuntimeError as exc:
         capture_mcp_error(exc, tool_name="demo_tool")
+
+
+def test_sync_splunk_decorator_sets_error_status(sentry_dsn, monkeypatch):
+    pytest.importorskip("sentry_sdk")
+
+    import mcp_server_for_splunk.core.sentry.config as config
+    from mcp_server_for_splunk.core.sentry.decorators import trace_splunk_operation
+
+    monkeypatch.setattr(config, "_sentry_initialized", False)
+    assert config.init_sentry() is True
+
+    statuses: list[str] = []
+
+    @trace_splunk_operation("demo")
+    def boom():
+        raise ValueError("sync fail")
+
+    # Capture status via start_span wrapper by patching set_span_status
+    import mcp_server_for_splunk.core.sentry.decorators as decorators
+
+    real_set_status = decorators.set_span_status
+
+    def tracking_set_status(span, status):
+        statuses.append(status)
+        return real_set_status(span, status)
+
+    monkeypatch.setattr(decorators, "set_span_status", tracking_set_status)
+
+    with pytest.raises(ValueError, match="sync fail"):
+        boom()
+
+    assert "internal_error" in statuses

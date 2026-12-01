@@ -37,6 +37,8 @@ class SentryMCPMiddleware(Middleware):
         method = getattr(context, "method", "unknown")
         session_id = getattr(context, "session_id", None)
 
+        # Isolation-scope tags apply to stdio and HTTP (SDK 3 has no
+        # before_send_transaction). Also stamp the active span attribute below.
         set_mcp_context(session_id=session_id)
 
         span_op = self._get_span_op(method)
@@ -53,6 +55,11 @@ class SentryMCPMiddleware(Middleware):
                 set_span_data(span, "mcp.method.name", method)
                 if session_id:
                     set_span_data(span, "mcp.session.id", session_id)
+                    # Reinforce isolation-scope tag for nested/child spans.
+                    try:
+                        sentry_sdk.get_isolation_scope().set_tag("mcp.session.id", session_id)
+                    except Exception:
+                        pass
 
                 self._set_method_specific_data(span, context)
 
