@@ -15,10 +15,12 @@ Sentry is an optional dependency. Install it with:
 pip install mcp-server-for-splunk[sentry]
 
 # Or install sentry-sdk directly
-pip install sentry-sdk[starlette,httpx,asyncio]
+pip install "sentry-sdk[asyncio]>=3.0.0"
 ```
 
 > **Note**: The Docker image includes Sentry by default. For local development, you need to install it explicitly.
+>
+> Requires **sentry-sdk 3.x**. Integrations such as Starlette/HTTPX/MCP ship in the core package; only the `asyncio` extra remains.
 
 ### 2. Get Your Sentry DSN
 
@@ -118,7 +120,7 @@ Every span includes MCP context:
 | `SENTRY_ENVIRONMENT` | Environment name | `development` |
 | `SENTRY_RELEASE` | Release/version identifier | installed package version |
 | `SENTRY_TRACES_SAMPLE_RATE` | Traces sampling rate (0.0-1.0) | `1.0` |
-| `SENTRY_PROFILES_SAMPLE_RATE` | Profiling sampling rate (0.0-1.0) | `0.1` |
+| `SENTRY_PROFILE_SESSION_SAMPLE_RATE` | Continuous profiling session sample rate (0.0-1.0). `SENTRY_PROFILES_SAMPLE_RATE` is still read as a fallback. | `0.1` |
 | `SENTRY_DEBUG` | Enable debug mode | `false` |
 | `SENTRY_ENABLE_LOGS` | Enable Sentry Logs feature | `true` |
 | `SENTRY_SEND_PII` | Include tool inputs/outputs in traces. Enabling it sends request data to Sentry | `false` |
@@ -263,7 +265,7 @@ async def complex_operation():
         result = await process_data()
         
         # Add more context
-        span.set_data("processed_count", len(result))
+        span.set_attribute("processed_count", len(result))
 ```
 
 ### Adding Breadcrumbs
@@ -392,7 +394,7 @@ The integration automatically:
 By default:
 
 ```python
-send_default_pii=False  # No automatic PII collection
+data_collection={"user_info": False, "mcp": {"inputs": False, "outputs": False}}  # Restrict sensitive data
 ```
 
 Custom data you add should also be sanitized:

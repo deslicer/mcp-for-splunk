@@ -43,8 +43,19 @@ async def test_sentry_records_structured_error_status(tool_result, monkeypatch):
     monkeypatch.setattr("mcp_server_for_splunk.core.sentry.mcp_middleware.set_mcp_context", Mock())
     monkeypatch.setattr("mcp_server_for_splunk.core.sentry.mcp_middleware.add_breadcrumb", Mock())
     span = Mock()
-    sentry = SimpleNamespace(start_span=lambda **kwargs: nullcontext(span))
-    monkeypatch.setitem(sys.modules, "sentry_sdk", sentry)
+    monkeypatch.setattr(
+        "mcp_server_for_splunk.core.sentry.mcp_middleware.start_span",
+        lambda **kwargs: nullcontext(span),
+    )
+    monkeypatch.setattr(
+        "mcp_server_for_splunk.core.sentry.mcp_middleware.set_span_data",
+        lambda span_obj, key, value: span_obj.set_data(key, value),
+    )
+    monkeypatch.setattr(
+        "mcp_server_for_splunk.core.sentry.mcp_middleware.set_span_status",
+        lambda span_obj, status: span_obj.set_status(status),
+    )
+    monkeypatch.setitem(sys.modules, "sentry_sdk", SimpleNamespace(capture_exception=Mock()))
     middleware = SentryMCPMiddleware()
     context = SimpleNamespace(method="tools/call", params={"name": "run_splunk_search"})
     monkeypatch.setattr(middleware, "_set_method_specific_data", Mock())

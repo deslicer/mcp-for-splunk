@@ -76,7 +76,7 @@ docs = [
 ]
 # Optional Sentry monitoring
 sentry = [
-"sentry-sdk[mcp,starlette,httpx,asyncio]>=2.75.0",
+"sentry-sdk[asyncio]>=3.0.0",
 ]
 # Optional OpenTelemetry distributed tracing.
 # Enabled at runtime only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
@@ -162,6 +162,7 @@ nltk = false
 pydantic-settings = false
 pyjwt = false
 ruff = false
+sentry-sdk = false
 soupsieve = false
 starlette = false
 urllib3 = false

@@ -874,24 +874,22 @@ async def sentry_test_endpoint(request) -> JSONResponse:
 
     try:
         import sentry_sdk
+        from mcp_server_for_splunk.core.sentry.spans import set_span_data, start_span
 
         trigger_error = request.query_params.get("error", "").lower() == "true"
 
-        # Create a test transaction with proper MCP attributes
-        with sentry_sdk.start_transaction(
-            op="http.test",
-            name="GET /sentry-test",
-            source="route",
-        ) as transaction:
-            transaction.set_tag("test.type", "http_endpoint")
-            transaction.set_tag("mcp.transport", "http")
-            transaction.set_data("test.timestamp", time.time())
+        # Create a test root span with proper MCP attributes
+        with start_span(name="GET /sentry-test", op="http.test") as transaction:
+            scope = sentry_sdk.get_isolation_scope()
+            scope.set_tag("test.type", "http_endpoint")
+            scope.set_tag("mcp.transport", "http")
+            set_span_data(transaction, "test.timestamp", time.time())
 
             # Create child spans
-            with sentry_sdk.start_span(op="test.validate", name="Validate Request"):
+            with start_span(name="Validate Request", op="test.validate"):
                 await asyncio.sleep(0.01)
 
-            with sentry_sdk.start_span(op="test.process", name="Process Test"):
+            with start_span(name="Process Test", op="test.process"):
                 await asyncio.sleep(0.02)
 
                 # Send a test message
@@ -900,16 +898,16 @@ async def sentry_test_endpoint(request) -> JSONResponse:
                 )
 
             if trigger_error:
-                with sentry_sdk.start_span(op="test.error", name="Trigger Error"):
+                with start_span(name="Trigger Error", op="test.error"):
                     raise ValueError("Test error triggered via /sentry-test?error=true")
 
         return JSONResponse(
             {
                 "status": "success",
-                "message": "Test transaction and message sent to Sentry!",
+                "message": "Test span and message sent to Sentry!",
                 "dsn_configured": True,
                 "check": {
-                    "performance": "Check Sentry Performance tab for 'GET /sentry-test' transaction",
+                    "performance": "Check Sentry Performance/Traces for 'GET /sentry-test' span",
                     "issues": "Check Sentry Issues tab for the test message",
                 },
                 "trigger_error_url": "/sentry-test?error=true",
@@ -1016,6 +1014,7 @@ async def sentry_test(ctx: Context, trigger_error: bool = False, test_type: str 
 
     try:
         import sentry_sdk
+        from mcp_server_for_splunk.core.sentry.spans import set_span_data, start_span
 
         from mcp_server_for_splunk.core.sentry import add_breadcrumb, set_mcp_context
 
@@ -1041,53 +1040,41 @@ async def sentry_test(ctx: Context, trigger_error: bool = False, test_type: str 
         )
 
         if test_type in ("full", "trace"):
-            # Create a proper transaction with nested spans
-            with sentry_sdk.start_transaction(
-                op="mcp.tool.test",
-                name="MCP Sentry Integration Test",
-                source="task",
-            ) as transaction:
-                # Set transaction metadata
-                transaction.set_tag("mcp.tool.name", "sentry_test")
-                transaction.set_tag("test.type", test_type)
-                transaction.set_data("mcp.session.id", "sentry-test-session")
+            # Create a proper root span with nested spans
+            with start_span(name="MCP Sentry Integration Test", op="mcp.tool.test") as transaction:
+                # Set span/scope metadata
+                scope = sentry_sdk.get_isolation_scope()
+                scope.set_tag("mcp.tool.name", "sentry_test")
+                scope.set_tag("test.type", test_type)
+                set_span_data(transaction, "mcp.session.id", "sentry-test-session")
 
                 results["transaction_sent"] = True
 
                 # Create nested spans to simulate MCP operations
-                with sentry_sdk.start_span(
-                    op="mcp.tool.prepare",
-                    name="Prepare Tool Execution",
-                ) as span1:
-                    span1.set_data("step", "preparation")
-                    span1.set_data("tool_name", "sentry_test")
+                with start_span(name="Prepare Tool Execution", op="mcp.tool.prepare") as span1:
+                    set_span_data(span1, "step", "preparation")
+                    set_span_data(span1, "tool_name", "sentry_test")
                     await asyncio.sleep(0.05)  # Simulate work
                     results["spans_created"] += 1
 
-                with sentry_sdk.start_span(
-                    op="mcp.tool.execute",
-                    name="Execute Tool Logic",
-                ) as span2:
-                    span2.set_data("step", "execution")
+                with start_span(name="Execute Tool Logic", op="mcp.tool.execute") as span2:
+                    set_span_data(span2, "step", "execution")
 
                     # Create child spans for detailed tracing
-                    with sentry_sdk.start_span(
-                        op="splunk.api.simulate",
+                    with start_span(
                         name="Simulated Splunk Query",
+                        op="splunk.api.simulate",
                     ) as child_span:
-                        child_span.set_data("query_type", "test")
-                        child_span.set_data("index", "main")
+                        set_span_data(child_span, "query_type", "test")
+                        set_span_data(child_span, "index", "main")
                         await asyncio.sleep(0.1)  # Simulate API call
                         results["spans_created"] += 1
 
                     results["spans_created"] += 1
 
-                with sentry_sdk.start_span(
-                    op="mcp.tool.finalize",
-                    name="Finalize Response",
-                ) as span3:
-                    span3.set_data("step", "finalization")
-                    span3.set_data("success", True)
+                with start_span(name="Finalize Response", op="mcp.tool.finalize") as span3:
+                    set_span_data(span3, "step", "finalization")
+                    set_span_data(span3, "success", True)
                     await asyncio.sleep(0.02)
                     results["spans_created"] += 1
 
