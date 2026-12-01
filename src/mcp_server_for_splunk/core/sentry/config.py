@@ -134,6 +134,11 @@ def init_sentry() -> bool:
 
         def traces_sampler(sampling_context: dict) -> float:
             """Custom sampler - always trace MCP/tool ops, lower rate for health checks."""
+            # Respect inbound W3C/Sentry sampling so propagated traces stay complete.
+            parent_sampled = sampling_context.get("parent_sampled")
+            if parent_sampled is not None:
+                return 1.0 if parent_sampled else 0.0
+
             ctx = sampling_context.get("transaction_context", {})
             name = ctx.get("name", "")
             op = ctx.get("op", "")

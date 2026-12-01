@@ -24,6 +24,25 @@ def test_init_sentry_with_sdk3(sentry_dsn, monkeypatch):
     assert config.is_sentry_initialized() is True
 
 
+def test_traces_sampler_honors_parent_sampled(sentry_dsn, monkeypatch):
+    pytest.importorskip("sentry_sdk")
+
+    import mcp_server_for_splunk.core.sentry.config as config
+
+    monkeypatch.setattr(config, "_sentry_initialized", False)
+    captured: dict = {}
+
+    def fake_init(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(config.sentry_sdk, "init", fake_init)
+    assert config.init_sentry() is True
+    sampler = captured["traces_sampler"]
+    assert sampler({"parent_sampled": True}) == 1.0
+    assert sampler({"parent_sampled": False}) == 0.0
+    assert sampler({"parent_sampled": None, "transaction_context": {"name": "MCP tools/call", "op": "mcp.tool"}}) == 1.0
+
+
 def test_enable_logs_gates_logging_integration(sentry_dsn, monkeypatch):
     pytest.importorskip("sentry_sdk")
     from sentry_sdk.integrations.logging import LoggingIntegration
