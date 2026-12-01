@@ -31,6 +31,13 @@
 * Pass explicit PyPI secrets to release reusable workflows (no `secrets: inherit`)
 * Harden Cursor CLI install steps (download + shebang check instead of `curl | bash`)
 
+## [0.7.4](https://github.com/deslicer/mcp-for-splunk/compare/v0.7.3...v0.7.4) (2026-12-01)
+
+
+### Dependencies
+
+* migrate optional Sentry integration to sentry-sdk 3 ([#411](https://github.com/deslicer/mcp-for-splunk/issues/411)) ([e27a158](https://github.com/deslicer/mcp-for-splunk/commit/e27a158e234438f35162d5efe6bacb24fec15579))
+
 ## [0.7.3](https://github.com/deslicer/mcp-for-splunk/compare/v0.7.2...v0.7.3) (2026-12-01)
 
 
