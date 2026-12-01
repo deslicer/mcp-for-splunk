@@ -49,8 +49,10 @@
 * **deps-dev:** update opentelemetry-api requirement ([b46d78b](https://github.com/deslicer/mcp-for-splunk/commit/b46d78b9e4a793f74cd4e8c2c2c85f421b51aa70))
 * **deps-dev:** update pytest-asyncio requirement ([6a009f3](https://github.com/deslicer/mcp-for-splunk/commit/6a009f3309acbf970e5e6a8fbed2232de92b96b4))
 * **deps-dev:** update ruff requirement from &gt;=0.17.3 to &gt;=0.17.5 ([00b2375](https://github.com/deslicer/mcp-for-splunk/commit/00b2375446f6e8d8d00fc87a516005625c241757))
+* **deps-dev:** update ruff requirement from &gt;=0.17.5 to &gt;=0.17.6 ([#408](https://github.com/deslicer/mcp-for-splunk/issues/408)) ([4c5b7ef](https://github.com/deslicer/mcp-for-splunk/commit/4c5b7efe82827caafbe496c1960b45bc56f953ba))
 * **deps-dev:** update sentry-sdk requirement from &gt;=2.73.0 to &gt;=2.75.0 ([77e96fe](https://github.com/deslicer/mcp-for-splunk/commit/77e96fe798207c1915c2ff23a43c73917e45dde7))
 * **deps:** bump fastmcp ([2e1dcae](https://github.com/deslicer/mcp-for-splunk/commit/2e1dcae9617f83cca702d6d66df830e3219a517d))
+* **deps:** bump fastmcp from 4.2.0 to 4.2.5 in the production-dependencies group ([#405](https://github.com/deslicer/mcp-for-splunk/issues/405)) ([f08c3c4](https://github.com/deslicer/mcp-for-splunk/commit/f08c3c4f6b348cd744d43b1967278348c2fa4719))
 
 ## [0.7.2](https://github.com/deslicer/mcp-for-splunk/compare/v0.7.1...v0.7.2) (2026-11-21)
 
