@@ -874,6 +874,7 @@ async def sentry_test_endpoint(request) -> JSONResponse:
 
     try:
         import sentry_sdk
+
         from mcp_server_for_splunk.core.sentry.spans import set_span_data, start_span
 
         trigger_error = request.query_params.get("error", "").lower() == "true"
@@ -1014,9 +1015,9 @@ async def sentry_test(ctx: Context, trigger_error: bool = False, test_type: str 
 
     try:
         import sentry_sdk
-        from mcp_server_for_splunk.core.sentry.spans import set_span_data, start_span
 
         from mcp_server_for_splunk.core.sentry import add_breadcrumb, set_mcp_context
+        from mcp_server_for_splunk.core.sentry.spans import set_span_data, start_span
 
         results = {
             "transaction_sent": False,
