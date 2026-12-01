@@ -96,19 +96,12 @@ def test_sync_splunk_decorator_sets_error_status(sentry_dsn, monkeypatch):
     pytest.importorskip("sentry_sdk")
 
     import mcp_server_for_splunk.core.sentry.config as config
-    from mcp_server_for_splunk.core.sentry.decorators import trace_splunk_operation
+    import mcp_server_for_splunk.core.sentry.decorators as decorators
 
     monkeypatch.setattr(config, "_sentry_initialized", False)
     assert config.init_sentry() is True
 
     statuses: list[str] = []
-
-    @trace_splunk_operation("demo")
-    def boom():
-        raise ValueError("sync fail")
-
-    # Capture status via start_span wrapper by patching set_span_status
-    import mcp_server_for_splunk.core.sentry.decorators as decorators
 
     real_set_status = decorators.set_span_status
 
@@ -117,6 +110,10 @@ def test_sync_splunk_decorator_sets_error_status(sentry_dsn, monkeypatch):
         return real_set_status(span, status)
 
     monkeypatch.setattr(decorators, "set_span_status", tracking_set_status)
+
+    @decorators.trace_splunk_operation("demo")
+    def boom():
+        raise ValueError("sync fail")
 
     with pytest.raises(ValueError, match="sync fail"):
         boom()

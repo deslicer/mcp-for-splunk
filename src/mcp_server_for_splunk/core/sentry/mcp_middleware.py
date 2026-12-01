@@ -55,11 +55,11 @@ class SentryMCPMiddleware(Middleware):
                 set_span_data(span, "mcp.method.name", method)
                 if session_id:
                     set_span_data(span, "mcp.session.id", session_id)
-                    # Reinforce isolation-scope tag for nested/child spans.
+                    # Best-effort: reinforce isolation-scope tag for nested/child spans.
                     try:
                         sentry_sdk.get_isolation_scope().set_tag("mcp.session.id", session_id)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("Failed to set mcp.session.id isolation tag: %s", e)
 
                 self._set_method_specific_data(span, context)
 
