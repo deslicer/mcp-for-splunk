@@ -183,12 +183,15 @@ All variables have safe defaults; everything below is optional.
 | `ITSI_USER_NS` | `nobody` | Default user namespace. |
 | `ITSI_API_VERSION` | `vLatest` | ITSI REST API version. |
 | `ITSI_REQUEST_TIMEOUT` | `30` | Per-request timeout in seconds. |
-| `MCP_AUTH_DISABLED` | `false` | Enables `Authorization: Bearer` fallback for the Splunk credential. |
+| `MCP_SERVER_TOKEN` | — | Shared bearer secret (min 32 chars) clients send as `Authorization: Bearer`. Standalone HTTP refuses to start without it unless auth is disabled. |
+| `MCP_AUTH_DISABLED` | `false` | Dev only: no MCP auth (loopback bind, or with `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`). Enables `Authorization: Bearer` fallback for the Splunk credential. |
+| `MCP_ITSI_ENABLE_WRITES` | `false` | Registers create/update/delete/acknowledge/close/templatize tools. Read-only otherwise. |
+| `SPLUNK_HOST_ALLOWLIST` | — | Optional (enterprise/on-prem): private hosts allowed in `X-Splunk-Host` (hostnames, `*.suffix`, CIDRs). Public hosts are allowed without it. Server credentials only go to `SPLUNK_HOST`. |
 | `SPLUNK_HOST` / `SPLUNK_PORT` / `SPLUNK_SCHEME` | — | Default Splunk endpoint when the client omits the headers. |
 | `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` | — | Default basic-auth credentials. |
 | `SPLUNK_TOKEN` / `MCP_SPLUNK_TOKEN` | — | Default bearer token. |
 | `SPLUNK_SESSION_TOKEN` / `MCP_SPLUNK_SESSION_TOKEN` | — | Default splunkd session token. |
-| `SPLUNK_VERIFY_SSL` | `true` | Default TLS verification. Set `false` for lab/self-signed certs. |
+| `SPLUNK_VERIFY_SSL` | unset (verify) | Unset: verify, `X-Splunk-Verify-SSL: false` may opt out. `true`: always verify, headers cannot override. `false`: lab/self-signed default, headers may re-enable. |
 
 ## Capabilities at a glance
 

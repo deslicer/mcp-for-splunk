@@ -98,7 +98,10 @@ Notes:
 
 - Dynamic provider: `src/mcp_server_for_splunk/server.py` reads `MCP_AUTH_PROVIDER` and optional `MCP_AUTH_PROVIDER_KWARGS` to import and initialize any provider at runtime. Use `module:callable` or `module.ClassName` formats. This lets you ship your auth in a separate repository/package.
 - Supabase API provider: supplied by an external package you install. The provider typically calls `POST /auth/v1/user` with the bearer token and anon key. If the token is valid, the request is authenticated; otherwise, a 401 is returned with a clear message.
-- Disable auth entirely by setting `MCP_AUTH_DISABLED=true`.
+- Shared bearer secret: without `MCP_AUTH_PROVIDER`, set `MCP_SERVER_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`). Clients send `Authorization: Bearer <MCP_SERVER_TOKEN>`; the server compares it in constant time. Send the Splunk credential in `X-Splunk-Token`, not `Authorization`.
+- **Fail closed:** the HTTP transport refuses to start when neither `MCP_AUTH_PROVIDER` nor `MCP_SERVER_TOKEN` is configured.
+- `MCP_AUTH_DISABLED=true` (local development only) is accepted on a loopback bind (`127.0.0.1`). On any other bind it also requires `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`, and the server logs a security warning at startup. It cannot be combined with `MCP_SERVER_TOKEN`.
+- The standalone ITSI server (`mcp-itsi-server`) follows the same rules with `MCP_SERVER_TOKEN`.
 
 ## 🔧 Reference configuration
 
@@ -109,8 +112,10 @@ Notes:
   - `MCP_AUTH_PROVIDER="your_supabase_auth_pkg.module:SupabaseAuthProvider"`
   - `SUPABASE_URL`: e.g., `https://<project>.supabase.co`
   - `SUPABASE_ANON_KEY`: project anon key
+- **Shared secret**
+  - `MCP_SERVER_TOKEN`: bearer secret for internal callers (min 32 chars)
 - **Global**
-  - `MCP_AUTH_DISABLED=true` to turn off auth
+  - `MCP_AUTH_DISABLED=true` to turn off auth (loopback bind only, or with `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`)
   - `MCP_LOG_LEVEL=DEBUG` for verbose logs
 
 ## 🧪 Expected responses

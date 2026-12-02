@@ -22,6 +22,7 @@ from fastmcp import Context
 logger = logging.getLogger(__name__)
 
 from .shared_context import http_headers_context  # noqa: E402
+from .utils import extract_client_config_from_headers, parse_verify_flag  # noqa: E402
 
 
 class EnhancedConfigExtractor:
@@ -425,8 +426,6 @@ class EnhancedConfigExtractor:
         ``Authorization: Bearer ...`` fallback) are handled consistently in
         a single place.
         """
-        from .utils import extract_client_config_from_headers
-
         return extract_client_config_from_headers(headers)
 
     def _normalize_config(self, config: dict[str, Any]) -> dict[str, Any]:
@@ -477,11 +476,7 @@ class EnhancedConfigExtractor:
                 normalized["splunk_port"] = 8089
 
         if "splunk_verify_ssl" in normalized:
-            ssl_value = normalized["splunk_verify_ssl"]
-            if isinstance(ssl_value, str):
-                normalized["splunk_verify_ssl"] = ssl_value.lower() in ("true", "1", "yes", "on")
-            else:
-                normalized["splunk_verify_ssl"] = bool(ssl_value)
+            normalized["splunk_verify_ssl"] = parse_verify_flag(normalized["splunk_verify_ssl"])
 
         return normalized
 
@@ -547,7 +542,7 @@ class EnhancedConfigExtractor:
                     if config_key in ("splunk_port", "splunk_web_port"):
                         default_config[config_key] = int(env_value)
                     elif config_key == "splunk_verify_ssl":
-                        default_config[config_key] = env_value.lower() in ("true", "1", "yes", "on")
+                        default_config[config_key] = parse_verify_flag(env_value)
                     else:
                         default_config[config_key] = env_value
 
@@ -557,7 +552,7 @@ class EnhancedConfigExtractor:
             if "splunk_scheme" not in default_config:
                 default_config["splunk_scheme"] = "https"
             if "splunk_verify_ssl" not in default_config:
-                default_config["splunk_verify_ssl"] = False
+                default_config["splunk_verify_ssl"] = True
 
             # Mark this as server default config for identification
             default_config["_config_source"] = "server_default"

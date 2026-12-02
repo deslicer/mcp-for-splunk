@@ -35,6 +35,12 @@ from mcp_server_for_splunk.core.client_config_cache import (
 )
 from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertiser
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
+from mcp_server_for_splunk.core.inbound_auth import (
+    InboundAuthConfigError,
+    auth_disabled,
+    enforce_http_auth_policy,
+    server_token_verifier,
+)
 from mcp_server_for_splunk.core.loader import ComponentLoader
 from mcp_server_for_splunk.core.otel import (
     OtelJsonFormatter,
@@ -47,7 +53,7 @@ from mcp_server_for_splunk.core.otel import (
 from mcp_server_for_splunk.core.sentry import init_sentry
 from mcp_server_for_splunk.core.session_disconnect_middleware import SessionDisconnectMiddleware
 from mcp_server_for_splunk.core.shared_context import http_headers_context
-from mcp_server_for_splunk.core.utils import extract_client_config_from_headers
+from mcp_server_for_splunk.core.utils import extract_client_config_from_headers, parse_verify_flag
 from mcp_server_for_splunk.routes import setup_health_routes
 
 _sentry_enabled = init_sentry()
@@ -379,7 +385,7 @@ def extract_client_config_from_env() -> dict | None:
             if config_key in ("splunk_port", "splunk_web_port"):
                 client_config[config_key] = int(env_value)
             elif config_key == "splunk_verify_ssl":
-                client_config[config_key] = env_value.lower() == "true"
+                client_config[config_key] = parse_verify_flag(env_value)
             else:
                 client_config[config_key] = env_value
 
@@ -496,9 +502,13 @@ async def ensure_components_loaded(server: FastMCP) -> None:
 # Components are still preloaded below for fastmcp CLI and health endpoint compatibility.
 # Optionally load auth verifier dynamically (module:attr) or via Supabase API fallback
 auth_verifier = None
-# Disable entirely
-if (os.getenv("MCP_AUTH_DISABLED") or "false").strip().lower() == "true":
-    logger.info("Auth disabled via MCP_AUTH_DISABLED=true")
+# Disable entirely (HTTP serving still requires loopback or an explicit ack; see main()).
+if auth_disabled():
+    if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
+        raise InboundAuthConfigError(
+            "MCP_AUTH_DISABLED=true conflicts with MCP_SERVER_TOKEN. Remove MCP_AUTH_DISABLED."
+        )
+    logger.warning("Auth disabled via MCP_AUTH_DISABLED=true")
 else:
     # Highest priority: dynamic provider path from env
     provider_spec = (os.getenv("MCP_AUTH_PROVIDER") or "").strip()
@@ -600,6 +610,12 @@ else:
             raise SystemExit(
                 "Auth provider missing. Set MCP_AUTH_DISABLED=true to explicitly disable auth."
             )
+        if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
+            logger.warning("MCP_SERVER_TOKEN is ignored because MCP_AUTH_PROVIDER is set")
+    else:
+        auth_verifier = server_token_verifier()
+        if auth_verifier is not None:
+            logger.info("Using shared bearer secret auth (MCP_SERVER_TOKEN)")
 
 # Handshake-era (pre-2026-07-28) Streamable HTTP can require sticky sessions.
 # Modern era is sessionless; MCP_STATELESS_HTTP still relaxes handshake-era coupling.
@@ -1253,6 +1269,7 @@ async def main(host: str | None = None, port: int | None = None):
     port = port or env_port
     host = host or env_host
 
+    enforce_http_auth_policy(auth_configured=auth_verifier is not None, host=host)
     logger.info(f"Starting modular MCP server on {host}:{port}")
 
     # Ensure components are loaded at server startup for health endpoints

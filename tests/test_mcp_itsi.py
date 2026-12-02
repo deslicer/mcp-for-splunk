@@ -53,11 +53,11 @@ def test_load_settings_returns_defaults(monkeypatch):
     assert s.transport == "http"
     assert s.default_itsi_app == "SA-ITOA"
     assert s.default_itsi_user_ns == "nobody"
-    assert s.default_splunk_verify_ssl is True
+    assert s.default_splunk_verify_ssl is None  # unset: verify unless a header opts out
 
 
 def test_extract_request_config_uses_headers():
-    settings = ITSIServerSettings()
+    settings = ITSIServerSettings(default_splunk_host="so1")
     headers = {
         "X-Splunk-Host": "so1",
         "X-Splunk-Port": "8089",
@@ -296,7 +296,7 @@ async def test_itsi_client_maps_500_to_error():
 
 @pytest.mark.asyncio
 async def test_build_server_registers_everything():
-    mcp, _ = build_server()
+    mcp, _ = build_server(settings=ITSIServerSettings(enable_writes=True))
     tools = await mcp.list_tools()
     resources = await mcp.list_resources()
     prompts = await mcp.list_prompts()
@@ -358,8 +358,9 @@ def test_mcp_splunk_plugin_entry_point_resolves():
 
 
 @pytest.mark.asyncio
-async def test_plugin_setup_registers_on_existing_mcp():
+async def test_plugin_setup_registers_on_existing_mcp(monkeypatch):
     """plugin.setup must register tools/resources/prompts on a host MCP."""
+    monkeypatch.setenv("MCP_ITSI_ENABLE_WRITES", "true")
     from fastmcp import FastMCP
 
     from mcp_itsi.plugin import setup

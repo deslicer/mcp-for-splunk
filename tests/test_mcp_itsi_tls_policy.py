@@ -26,6 +26,17 @@ class TestTLSVerificationPolicy:
 
         assert policy.resolve("true") is True
 
+    def test_unset_operator_verifies_by_default(self):
+        policy = TLSVerificationPolicy(operator_verification_enabled=None)
+
+        assert policy.resolve(None) is True
+        assert policy.resolve("garbage") is True
+
+    def test_unset_operator_allows_explicit_header_opt_out(self):
+        policy = TLSVerificationPolicy(operator_verification_enabled=None)
+
+        assert policy.resolve("false") is False
+
 
 class TestITSIRequestTLSConfiguration:
     def test_request_cannot_downgrade_secure_operator_default(self):

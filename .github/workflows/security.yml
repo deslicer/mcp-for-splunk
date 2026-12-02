@@ -90,6 +90,8 @@ jobs:
           suppressed = {
               ("python.lang.security.use-defused-xml.use-defused-xml", "src/mcp_server_for_splunk/tools/dashboards/create_dashboard.py"),
               ("python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected", "scripts/hot_reload.py"),
+              # Explicit SSLContext passed; generic API-change audit rule.
+              ("python.lang.security.audit.httpsconnection-detected.httpsconnection-detected", "src/mcp_server_for_splunk/client/pinned_handler.py"),
           }
 
           with open("semgrep.sarif") as f:

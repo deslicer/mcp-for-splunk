@@ -19,6 +19,7 @@ _SPLUNK_TOK = "splunk_" + _TOK
 _SPLUNK_SESSION_TOK = "splunk_session_" + _TOK
 _HDR_SPLUNK_TOK = "X-Splunk-" + _TOK.capitalize()
 _HDR_SPLUNK_SESSION_TOK = "X-Splunk-Session-" + _TOK.capitalize()
+_ALLOW_EXAMPLE_HOST = {"SPLUNK_HOST": "splunk.example.com"}
 
 
 # ---------------------------------------------------------------------------
@@ -30,7 +31,7 @@ class TestModularClientTokenAuth:
     def test_get_splunk_config_maps_splunk_token_to_bearer_kwarg(self):
         from mcp_server_for_splunk.client.splunk_client import get_splunk_config
 
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, _ALLOW_EXAMPLE_HOST, clear=True):
             cfg = get_splunk_config(
                 {
                     "splunk_host": "splunk.example.com",
@@ -44,7 +45,7 @@ class TestModularClientTokenAuth:
     def test_get_splunk_config_maps_session_token_to_token(self):
         from mcp_server_for_splunk.client.splunk_client import get_splunk_config
 
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, _ALLOW_EXAMPLE_HOST, clear=True):
             cfg = get_splunk_config(
                 {
                     "splunk_host": "splunk.example.com",
@@ -66,7 +67,7 @@ class TestModularClientTokenAuth:
     def test_get_splunk_service_drops_password_when_token_present(self, mock_connect):
         from mcp_server_for_splunk.client.splunk_client import get_splunk_service
 
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, _ALLOW_EXAMPLE_HOST, clear=True):
             get_splunk_service(
                 {
                     "splunk_host": "splunk.example.com",
@@ -101,7 +102,7 @@ class TestModularClientTokenAuth:
 
         mock_connect.return_value = FakeService()
 
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, _ALLOW_EXAMPLE_HOST, clear=True):
             service = get_splunk_service(
                 {
                     "splunk_host": "splunk.example.com",
@@ -119,7 +120,7 @@ class TestModularClientTokenAuth:
     def test_get_splunk_service_requires_some_credential(self):
         from mcp_server_for_splunk.client.splunk_client import get_splunk_service
 
-        with patch.dict(os.environ, {}, clear=True):
+        with patch.dict(os.environ, _ALLOW_EXAMPLE_HOST, clear=True):
             with pytest.raises(ValueError, match="No Splunk credentials provided"):
                 get_splunk_service({"splunk_host": "splunk.example.com"})
 

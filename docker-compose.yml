@@ -103,7 +103,7 @@ services:
       - SPLUNK_PORT=${SPLUNK_PORT:-8089}
       - SPLUNK_USERNAME=${SPLUNK_USERNAME:-admin}
       - SPLUNK_PASSWORD=${SPLUNK_PASSWORD:-Chang3d!}
-      - SPLUNK_VERIFY_SSL=${SPLUNK_VERIFY_SSL:-false}
+      - SPLUNK_VERIFY_SSL=${SPLUNK_VERIFY_SSL:-true}
 
       # MCP Server settings - container uses port 8001 internally, Traefik uses MCP_SERVER_PORT
       - MCP_SERVER_HOST=${MCP_SERVER_HOST:-0.0.0.0}
@@ -180,7 +180,7 @@ services:
       - SPLUNK_PORT=${SPLUNK_PORT:-8089}
       - SPLUNK_USERNAME=${SPLUNK_USERNAME:-admin}
       - SPLUNK_PASSWORD=${SPLUNK_PASSWORD:-Chang3d!}
-      - SPLUNK_VERIFY_SSL=${SPLUNK_VERIFY_SSL:-false}
+      - SPLUNK_VERIFY_SSL=${SPLUNK_VERIFY_SSL:-true}
       - ITSI_APP=${ITSI_APP:-SA-ITOA}
       - ITSI_USER_NS=${ITSI_USER_NS:-nobody}
       - ITSI_API_VERSION=${ITSI_API_VERSION:-vLatest}
