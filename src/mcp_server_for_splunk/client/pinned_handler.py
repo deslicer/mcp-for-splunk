@@ -44,8 +44,13 @@ def pinned_handler(
             )
         else:
             raise ValueError(f"unsupported scheme: {scheme}")
-        if host.strip("[]").lower() == pinned_host:
-            conn._create_connection = _connect_pinned  # type: ignore[attr-defined]
+        request_host = host.strip("[]").lower()
+        if request_host != pinned_host:
+            # Fail closed: a mismatch would fall back to DNS and undo rebinding protection.
+            raise ValueError(
+                f"pinned request host {request_host!r} does not match pinned_host {pinned_host!r}"
+            )
+        conn._create_connection = _connect_pinned  # type: ignore[attr-defined]
         return conn
 
     def request(url: str, message: dict[str, Any], **_kwargs: Any) -> dict[str, Any]:

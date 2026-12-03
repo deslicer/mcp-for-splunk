@@ -131,6 +131,22 @@ def test_pinned_handler_dials_validated_ip_but_keeps_hostname(monkeypatch):
     assert dialed == [(PUBLIC_V4, 8089)]
 
 
+def test_pinned_handler_fails_closed_on_host_mismatch(monkeypatch):
+    dialed = []
+
+    def fake_create_connection(address, *args, **kwargs):
+        dialed.append(address)
+        raise AssertionError("DNS dial must not run on mismatch")
+
+    monkeypatch.setattr(pinned_mod.socket, "create_connection", fake_create_connection)
+    handler = pinned_mod.pinned_handler(
+        pinned_host="acme.splunkcloud.com", pinned_address=PUBLIC_V4, timeout=1, verify=True
+    )
+    with pytest.raises(ValueError, match="does not match pinned_host"):
+        handler("https://other.example:8089/services", {"headers": []})
+    assert dialed == []
+
+
 class _Probe(BaseTool):
     async def execute(self, ctx, **kwargs):  # pragma: no cover - not exercised
         return {}
