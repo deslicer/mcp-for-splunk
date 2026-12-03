@@ -184,6 +184,7 @@ def test_splunk_sdk_connections_have_a_finite_timeout(monkeypatch, verify):
     monkeypatch.setattr(splunk_client.client, "connect", connect)
     handler = Mock()
     monkeypatch.setattr(splunk_client.binding, "handler", handler)
+    monkeypatch.setenv("SPLUNK_HOST", "example")
     splunk_client.get_splunk_service(
         {"splunk_token": "test", "splunk_host": "example", "splunk_verify_ssl": verify}
     )
@@ -240,6 +241,7 @@ def test_sdk_socket_timeout_covers_headers_and_result_body(monkeypatch, send_hea
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     monkeypatch.setattr(splunk_client, "SPLUNK_REQUEST_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setenv("SPLUNK_HOST_ALLOWLIST", "127.0.0.1/32")
     service = splunk_client.get_splunk_service(
         {
             "splunk_host": "127.0.0.1",

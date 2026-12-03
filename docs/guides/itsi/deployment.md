@@ -178,7 +178,10 @@ All have safe defaults; everything below is optional. Mirror values listed in [`
 | `MCP_STATELESS_HTTP` | `true` | Both modes — disables sticky sessions. |
 | `MCP_JSON_RESPONSE` | `true` | Both modes — JSON over SSE. |
 | `MCP_ITSI_LOG_LEVEL` | `INFO` | Standalone process. |
-| `MCP_AUTH_DISABLED` | `false` | Allows `Authorization: Bearer` fallback. |
+| `MCP_SERVER_TOKEN` | — | Standalone process — required for HTTP unless auth is disabled. |
+| `MCP_AUTH_DISABLED` | `false` | Dev only; allows `Authorization: Bearer` fallback. Non-loopback bind also needs `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`. |
+| `MCP_ITSI_ENABLE_WRITES` | `false` | Both modes — registers mutating tools. |
+| `SPLUNK_HOST_ALLOWLIST` | — | Both modes, optional — private `X-Splunk-Host` targets (public hosts need no entry). |
 | `MCP_DISABLE_PLUGINS` | `false` | Plugin mode kill-switch (set on the parent server). |
 
 ### Splunk credentials (env defaults)

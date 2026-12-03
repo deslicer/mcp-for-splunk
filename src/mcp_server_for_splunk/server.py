@@ -35,6 +35,10 @@ from mcp_server_for_splunk.core.client_config_cache import (
 )
 from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertiser
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
+from mcp_server_for_splunk.core.inbound_auth import (
+    enforce_http_auth_policy,
+    resolve_inbound_auth_verifier,
+)
 from mcp_server_for_splunk.core.loader import ComponentLoader
 from mcp_server_for_splunk.core.otel import (
     OtelJsonFormatter,
@@ -47,7 +51,7 @@ from mcp_server_for_splunk.core.otel import (
 from mcp_server_for_splunk.core.sentry import init_sentry
 from mcp_server_for_splunk.core.session_disconnect_middleware import SessionDisconnectMiddleware
 from mcp_server_for_splunk.core.shared_context import http_headers_context
-from mcp_server_for_splunk.core.utils import extract_client_config_from_headers
+from mcp_server_for_splunk.core.utils import extract_client_config_from_headers, parse_verify_flag
 from mcp_server_for_splunk.routes import setup_health_routes
 
 _sentry_enabled = init_sentry()
@@ -379,7 +383,7 @@ def extract_client_config_from_env() -> dict | None:
             if config_key in ("splunk_port", "splunk_web_port"):
                 client_config[config_key] = int(env_value)
             elif config_key == "splunk_verify_ssl":
-                client_config[config_key] = env_value.lower() == "true"
+                client_config[config_key] = parse_verify_flag(env_value)
             else:
                 client_config[config_key] = env_value
 
@@ -494,112 +498,8 @@ async def ensure_components_loaded(server: FastMCP) -> None:
 
 # Initialize FastMCP with lifespan so tools can access the shared SplunkContext.
 # Components are still preloaded below for fastmcp CLI and health endpoint compatibility.
-# Optionally load auth verifier dynamically (module:attr) or via Supabase API fallback
-auth_verifier = None
-# Disable entirely
-if (os.getenv("MCP_AUTH_DISABLED") or "false").strip().lower() == "true":
-    logger.info("Auth disabled via MCP_AUTH_DISABLED=true")
-else:
-    # Highest priority: dynamic provider path from env
-    provider_spec = (os.getenv("MCP_AUTH_PROVIDER") or "").strip()
-    if provider_spec:
-        try:
-            import importlib
-            import inspect
-
-            module_name, attr_name = None, None
-            if ":" in provider_spec:
-                module_name, attr_name = provider_spec.split(":", 1)
-            else:
-                parts = provider_spec.rsplit(".", 1)
-                if len(parts) == 2:
-                    module_name, attr_name = parts[0], parts[1]
-            if module_name and attr_name:
-                mod = importlib.import_module(module_name)
-                target = getattr(mod, attr_name)
-                kwargs_str = (os.getenv("MCP_AUTH_PROVIDER_KWARGS") or "").strip()
-                kwargs = {}
-                if kwargs_str:
-                    try:
-                        kwargs = json.loads(kwargs_str)
-                    except json.JSONDecodeError as _json_err:
-                        logger.error(
-                            "Invalid MCP_AUTH_PROVIDER_KWARGS JSON (length=%s): %s",
-                            len(kwargs_str),
-                            _json_err,
-                        )
-                        raise SystemExit(
-                            "Invalid MCP_AUTH_PROVIDER_KWARGS JSON. Fix the JSON or unset MCP_AUTH_PROVIDER_KWARGS."
-                        ) from _json_err
-                if callable(target):
-                    try:
-                        sig = inspect.signature(target)
-                        params = sig.parameters
-                        required = [
-                            p
-                            for p in params.values()
-                            if p.default is inspect._empty
-                            and p.kind
-                            in (
-                                inspect.Parameter.POSITIONAL_ONLY,
-                                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                                inspect.Parameter.KEYWORD_ONLY,
-                            )
-                        ]
-                        accepts_var_kw = any(
-                            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-                        )
-                        if kwargs:
-                            if accepts_var_kw:
-                                call_kwargs = kwargs
-                            else:
-                                call_kwargs = {k: v for k, v in kwargs.items() if k in params}
-                            auth_verifier = target(**call_kwargs)
-                        else:
-                            if required:
-                                logger.warning(
-                                    "Dynamic auth provider '%s' requires arguments but none provided; set MCP_AUTH_PROVIDER_KWARGS",
-                                    provider_spec,
-                                )
-                                auth_verifier = None
-                            else:
-                                auth_verifier = target()
-                    except (ValueError, TypeError) as _sig_err:
-                        logger.warning(
-                            "Dynamic auth provider '%s' signature inspection/call issue: %s",
-                            provider_spec,
-                            _sig_err,
-                        )
-                        try:
-                            auth_verifier = target()
-                        except Exception as fallback_err:
-                            logger.debug(
-                                "Dynamic auth provider '%s' fallback bare call failed: %s",
-                                provider_spec,
-                                fallback_err,
-                            )
-                            auth_verifier = None
-                else:
-                    auth_verifier = target
-                if auth_verifier:
-                    logger.info("Using dynamic auth provider: %s", provider_spec)
-            else:
-                logger.error("Invalid MCP_AUTH_PROVIDER format: %s", provider_spec)
-                raise SystemExit(
-                    "MCP_AUTH_PROVIDER is set but invalid. Set MCP_AUTH_DISABLED=true to bypass."
-                )
-        except Exception as _e:
-            logger.error("Failed to import dynamic auth provider '%s': %s", provider_spec, _e)
-            raise SystemExit(
-                "MCP_AUTH_PROVIDER is set but failed to load. Set MCP_AUTH_DISABLED=true to bypass."
-            ) from _e
-
-        # If a provider was specified but did not yield a verifier, fail fast for security
-        if auth_verifier is None:
-            logger.error("MCP_AUTH_PROVIDER is set but no auth provider instance was created.")
-            raise SystemExit(
-                "Auth provider missing. Set MCP_AUTH_DISABLED=true to explicitly disable auth."
-            )
+# Inbound auth (shared bearer or MCP_AUTH_PROVIDER); see core.inbound_auth.
+auth_verifier = resolve_inbound_auth_verifier()
 
 # Handshake-era (pre-2026-07-28) Streamable HTTP can require sticky sessions.
 # Modern era is sessionless; MCP_STATELESS_HTTP still relaxes handshake-era coupling.
@@ -1253,6 +1153,7 @@ async def main(host: str | None = None, port: int | None = None):
     port = port or env_port
     host = host or env_host
 
+    enforce_http_auth_policy(auth_configured=auth_verifier is not None, host=host)
     logger.info(f"Starting modular MCP server on {host}:{port}")
 
     # Ensure components are loaded at server startup for health endpoints

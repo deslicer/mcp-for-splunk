@@ -205,7 +205,33 @@ If MCP server-level auth is disabled (`MCP_AUTH_DISABLED=true`), the
 standard `Authorization: Bearer <token>` header is also accepted as a
 fallback so existing clients that already inject bearer tokens through
 their HTTP middleware can authenticate to Splunk without additional
-header plumbing.
+header plumbing. When the server uses `MCP_SERVER_TOKEN`, `Authorization`
+carries that MCP secret and the Splunk credential must use `X-Splunk-Token`.
+
+#### **Host and TLS policy**
+
+- `X-Splunk-Host` may be any public host. The server resolves it and
+  rejects it if any address is private or internal: RFC1918, CGNAT
+  (100.64/10), IPv6 ULA, loopback, link-local, cloud metadata, multicast,
+  reserved, or IPv4-mapped forms of these. Single-label names (`postgres`)
+  and `.internal` / `.local` / `.localhost` / `.lan` / `.home.arpa` names
+  are rejected, and so are names that do not resolve.
+- The connection is pinned to the validated address, so DNS rebinding
+  between check and connect cannot redirect it. TLS SNI and certificate
+  checks still use the hostname.
+- Enterprise/on-prem operators may set `SPLUNK_HOST_ALLOWLIST`
+  (hostnames, `*.suffix`, IPs/CIDRs) to additionally permit private Splunk
+  hosts. SaaS deployments do not set it. Loopback needs a CIDR inside
+  `127.0.0.0/8`; cloud metadata needs the exact metadata IP. Broad CIDRs
+  such as `0.0.0.0/0` never unlock either. The old `*` entry is ignored.
+- Server credentials from `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` /
+  `SPLUNK_TOKEN` are only sent to `SPLUNK_HOST`. A different header host
+  must carry its own credentials, or the request is rejected.
+- TLS verification is on by default. When `SPLUNK_VERIFY_SSL` is unset or
+  `true`, request headers cannot disable verification. Set
+  `SPLUNK_VERIFY_SSL=false` explicitly for lab stacks; then
+  `X-Splunk-Verify-SSL` may opt in or out per request. Unrecognized header
+  values keep the default.
 
 > **Tip**: Create a token in Splunk Web under **Settings → Tokens**, or via the
 > `/services/authorization/tokens` REST endpoint. See the

@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ from mcp_server_for_splunk.server import ensure_components_loaded, load_plugins,
 
 
 async def check_cli() -> None:
+    # HTTP refuses to start without inbound auth; exercise the real bearer check.
+    server_credential = secrets.token_hex(32)
     launch = (
         "from importlib.metadata import distribution; "
         "entry = next(e for e in distribution('mcp-server-for-splunk').entry_points "
@@ -42,7 +45,7 @@ async def check_cli() -> None:
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, "MCP_SERVER_PORT": "0"},
+            env={**os.environ, "MCP_SERVER_PORT": "0", "MCP_SERVER_TOKEN": server_credential},
         )
         try:
             url = None
@@ -66,7 +69,11 @@ async def check_cli() -> None:
                     await asyncio.sleep(0.1)
                 else:
                     raise AssertionError("Installed CLI did not become healthy")
-            async with Client(f"{url}/mcp") as client:
+                unauthenticated = await http.post(
+                    f"{url}/mcp", json={}, headers={"Accept": "application/json"}
+                )
+                assert unauthenticated.status_code == 401, unauthenticated.status_code
+            async with Client(f"{url}/mcp", auth=server_credential) as client:
                 assert "run_splunk_search" in {tool.name for tool in await client.list_tools()}
         finally:
             process.terminate()

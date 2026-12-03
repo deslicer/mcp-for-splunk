@@ -19,6 +19,7 @@ from mcp_server_for_splunk.core.splunk_errors import (
     classify_splunk_error,
     safe_error_message,
 )
+from mcp_server_for_splunk.core.splunk_host_policy import SplunkHostNotAllowedError
 from mcp_server_for_splunk.core.utils import extract_client_config_from_headers
 
 logger = logging.getLogger(__name__)
@@ -165,6 +166,8 @@ class BaseTool(ABC):
 
                 self.logger.info("Using tool-level Splunk configuration")
                 return get_splunk_service(tool_level_config)
+            except SplunkHostNotAllowedError:
+                raise
             except Exception as e:
                 self.logger.warning(f"Failed to connect with tool-level config: {e}")
 
@@ -176,6 +179,8 @@ class BaseTool(ABC):
 
                 self.logger.info("Using MCP client configuration")
                 return get_splunk_service(client_config)
+            except SplunkHostNotAllowedError:
+                raise
             except Exception as e:
                 self.logger.warning(f"Failed to connect with MCP client config: {e}")
 
@@ -271,6 +276,8 @@ class BaseTool(ABC):
             try:
                 service = splunk_client.get_splunk_service(client_config)
                 return SplunkAvailability(True, service)
+            except SplunkHostNotAllowedError as e:
+                return SplunkAvailability(False, error=str(e), error_code="host_not_allowed")
             except Exception as e:
                 connect_error = e
                 logger.warning(

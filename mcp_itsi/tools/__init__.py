@@ -103,6 +103,21 @@ from mcp_itsi.tools.service_template import (
 )
 from mcp_itsi.tools.team import GetTeam, ListTeams
 
+# Tool-name verbs that change ITSI state. Tools using them register only when
+# MCP_ITSI_ENABLE_WRITES=true.
+WRITE_TOOL_VERBS = ("create", "update", "delete", "acknowledge", "close", "templatize")
+
+
+def is_write_tool(tool_cls: type[BaseITSITool]) -> bool:
+    """True when the tool mutates ITSI state."""
+    verb = tool_cls.METADATA.name.removeprefix("itsi_").split("_", 1)[0]
+    return verb in WRITE_TOOL_VERBS
+
+
+def enabled_tools(*, enable_writes: bool) -> list[type[BaseITSITool]]:
+    """Tools to register: read-only by default, plus mutating tools when opted in."""
+    return [t for t in all_tools() if enable_writes or not is_write_tool(t)]
+
 
 def all_tools() -> list[type[BaseITSITool]]:
     """Return every concrete ITSI tool class."""
@@ -193,4 +208,4 @@ def all_tools() -> list[type[BaseITSITool]]:
     ]
 
 
-__all__ = ["all_tools"]
+__all__ = ["WRITE_TOOL_VERBS", "all_tools", "enabled_tools", "is_write_tool"]

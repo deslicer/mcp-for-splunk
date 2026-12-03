@@ -17,8 +17,11 @@ from __future__ import annotations
 import logging
 
 from fastmcp import FastMCP
+from starlette.requests import Request
+from starlette.responses import JSONResponse
 
 from mcp_itsi._version import __version__
+from mcp_itsi.config.inbound_auth import enforce_http_auth_policy, resolve_inbound_auth_verifier
 from mcp_itsi.config.settings import ITSIServerSettings, load_settings
 from mcp_itsi.core.registration import (
     register_prompts,
@@ -27,9 +30,14 @@ from mcp_itsi.core.registration import (
 )
 from mcp_itsi.prompts import all_prompts
 from mcp_itsi.resources import all_resources
-from mcp_itsi.tools import all_tools
+from mcp_itsi.tools import enabled_tools
 
 logger = logging.getLogger(__name__)
+
+
+def _inbound_auth():
+    """Verifier from ``MCP_AUTH_PROVIDER``, ``MCP_SERVER_TOKEN``, or disable flags."""
+    return resolve_inbound_auth_verifier()
 
 
 def build_server(
@@ -45,16 +53,21 @@ def build_server(
     settings = settings or load_settings()
     _configure_logging(settings.log_level)
 
-    mcp = FastMCP(name=name, version=__version__)
+    mcp = FastMCP(name=name, version=__version__, auth=_inbound_auth())
 
-    register_tools(mcp, all_tools())
+    @mcp.custom_route("/health", methods=["GET"])
+    async def health(_request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok", "version": __version__})
+
+    register_tools(mcp, enabled_tools(enable_writes=settings.enable_writes))
     register_resources(mcp, all_resources())
     register_prompts(mcp, all_prompts())
 
     logger.info(
-        "ITSI MCP server ready (version=%s, transport=%s)",
+        "ITSI MCP server ready (version=%s, transport=%s, writes=%s)",
         __version__,
         settings.transport,
+        "enabled" if settings.enable_writes else "disabled",
     )
     return mcp, settings
 
@@ -65,6 +78,7 @@ def run_standalone(settings: ITSIServerSettings | None = None) -> None:
 
     transport = (settings.transport or "http").lower()
     if transport in {"http", "streamable-http"}:
+        enforce_http_auth_policy(auth_configured=mcp.auth is not None, host=settings.server_host)
         mcp.run(
             transport="http",
             host=settings.server_host,
