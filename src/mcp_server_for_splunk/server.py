@@ -36,7 +36,6 @@ from mcp_server_for_splunk.core.client_config_cache import (
 from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertiser
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
 from mcp_server_for_splunk.core.inbound_auth import (
-    InboundAuthConfigError,
     enforce_http_auth_policy,
     resolve_inbound_auth_verifier,
 )
