@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 MIN_SERVER_TOKEN_LENGTH = 32
 # OAuth-style client_id after MCP_SERVER_TOKEN verification (not the shared secret).
-SERVER_TOKEN_CLIENT_ID = "-".join(("mcp", "server", "token"))
+SERVER_TOKEN_CLIENT_ID = "mcp-server-token"  # nosec B105
 
 
 class InboundAuthConfigError(SystemExit):

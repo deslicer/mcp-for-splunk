@@ -5,15 +5,19 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import sys
+from unittest.mock import patch
 
-from fastmcp import FastMCP
+from fastmcp import Context, FastMCP
 from starlette.testclient import TestClient
 
 from mcp_itsi.tools import enabled_tools
 from mcp_server_for_splunk.client.splunk_client import get_splunk_config
 from mcp_server_for_splunk.core import splunk_host_policy as host_policy
 from mcp_server_for_splunk.core.inbound_auth import SharedSecretTokenVerifier
+from mcp_server_for_splunk.server import ClientConfigMiddleware, create_root_app
+from mcp_server_for_splunk.tools.health.status import GetSplunkHealth
 
 WRITE_SAMPLES = {
     "itsi_create_service",
@@ -48,6 +52,25 @@ def _initialize(client: TestClient, headers: dict[str, str]) -> tuple[int, str]:
         },
     )
     body = response.text[:500]
+    return response.status_code, body
+
+
+def _tools_call(client: TestClient, headers: dict[str, str], name: str = "get_splunk_health") -> tuple[int, str]:
+    response = client.post(
+        "/mcp",
+        headers={
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            **headers,
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": {}},
+        },
+    )
+    body = response.text[:1200]
     return response.status_code, body
 
 
@@ -115,6 +138,40 @@ def main() -> int:
     ]
     for host, resolved in cases:
         print(f"host={host!r}: {_host_denied(host, resolved)}")
+
+    print("\n=== tools/call via /mcp + X-Splunk-Host (middleware path) ===")
+    health = GetSplunkHealth("get_splunk_health", "health")
+    probe_mcp = FastMCP(name="evidence-http", auth=SharedSecretTokenVerifier(GOOD_TOKEN))
+    probe_mcp.add_middleware(ClientConfigMiddleware())
+
+    @probe_mcp.tool(name="get_splunk_health", tags={"health", "splunk"})
+    async def get_splunk_health(ctx: Context) -> dict:
+        return await health.execute(ctx)
+
+    meta_headers = {
+        "Authorization": f"Bearer {GOOD_TOKEN}",
+        "X-Splunk-Host": "169.254.169.254",
+        "X-Splunk-Token": "caller-bearer",
+        "X-Splunk-Port": "8089",
+    }
+    env = {"SPLUNK_HOST": "splunk.corp", "SPLUNK_TOKEN": "server-bearer"}
+    connects: list[tuple] = []
+    real_connect = socket.socket.connect
+
+    def _track_connect(sock, address):
+        connects.append(address)
+        return real_connect(sock, address)
+
+    with patch.dict("os.environ", env, clear=True):
+        with patch.object(socket.socket, "connect", _track_connect):
+            with TestClient(create_root_app(probe_mcp), base_url="http://localhost") as client:
+                status, body = _initialize(client, meta_headers)
+                print(f"initialize (metadata host header): HTTP {status}\n{body}\n")
+                status, body = _tools_call(client, meta_headers)
+                print(f"tools/call get_splunk_health: HTTP {status}\n{body}\n")
+                print(f"outbound socket.connect attempts: {len(connects)}")
+                if connects:
+                    print(f"connect targets (unexpected): {connects}")
 
     print("\n=== Public host without caller credentials ===")
     os.environ.clear()
