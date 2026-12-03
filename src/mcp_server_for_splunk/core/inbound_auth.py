@@ -198,10 +198,10 @@ def resolve_inbound_auth_verifier() -> TokenVerifier | None:
             logger.warning("MCP_SERVER_TOKEN is ignored because MCP_AUTH_PROVIDER is set")
         return verifier
 
-    verifier = server_token_verifier()
-    if verifier is not None:
+    shared_verifier = server_token_verifier()
+    if shared_verifier is not None:
         logger.info("Using shared bearer secret auth (MCP_SERVER_TOKEN)")
-    return verifier
+    return shared_verifier
 
 
 def enforce_http_auth_policy(*, auth_configured: bool, host: str | None) -> None:
