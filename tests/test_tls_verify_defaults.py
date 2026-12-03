@@ -30,9 +30,9 @@ def test_core_client_env_false_disables_verify():
 
 
 @pytest.mark.parametrize(
-    ("header", "expected"), [("false", False), ("0", False), ("true", True), ("bogus", True)]
+    ("header", "expected"), [("false", True), ("0", True), ("true", True), ("bogus", True)]
 )
-def test_header_verify_flag_must_be_explicit(header, expected):
+def test_header_cannot_disable_when_operator_unset(header, expected):
     client_config = extract_client_config_from_headers(
         {"X-Splunk-Host": "splunk.corp", "X-Splunk-Verify-SSL": header}
     )

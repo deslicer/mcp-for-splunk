@@ -83,7 +83,7 @@ def test_get_splunk_config_without_header_host_uses_env():
     ("env_value", "header", "expected"),
     [
         ("true", "false", True),  # operator pinned on: header cannot disable
-        (None, "false", False),  # unset: explicit header may disable
+        (None, "false", True),  # unset: verify always; header cannot disable
         (None, None, True),  # unset: default verify
         ("false", "true", True),  # lab opt-out: header may re-enable
         ("false", None, False),

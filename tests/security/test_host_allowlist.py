@@ -64,7 +64,8 @@ PRIVATE_CLASSES = [
     "::1",  # loopback v6
     "169.254.10.10",  # link-local
     "fe80::1",  # link-local v6
-    "169.254.169.254",  # AWS/GCP/Azure metadata
+    "169.254.169.254",  # AWS/GCP metadata
+    "168.63.129.16",  # Azure wire server
     "100.100.100.200",  # Alibaba metadata
     "fd00:ec2::254",  # AWS IPv6 metadata
     "224.0.0.1",  # multicast
@@ -135,6 +136,13 @@ def test_allowlist_names_unlock_internal_names(policy):
 
 
 @POLICIES
+def test_exact_allowlist_name_does_not_unlock_loopback_or_metadata(policy):
+    _denied(policy, "splunk.corp", allow="splunk.corp", resolved=["127.0.0.1"])
+    _denied(policy, "splunk.corp", allow="splunk.corp", resolved=["169.254.169.254"])
+    _denied(policy, "splunk.corp", allow="splunk.corp", resolved=["168.63.129.16"])
+
+
+@POLICIES
 def test_suffix_entry_does_not_unlock_loopback_or_metadata(policy):
     allow = "*.corp.internal"
     _denied(policy, "idx1.corp.internal", allow=allow, resolved=["127.0.0.1"])
@@ -154,7 +162,8 @@ def test_metadata_and_loopback_unlock_only_with_narrow_entries(policy):
     assert _check(policy, "169.254.169.254", allow="169.254.169.254/32")
     assert _check(policy, "127.0.0.1", allow="127.0.0.0/8")
     _denied(policy, "127.0.0.1", allow="0.0.0.0/0")
-    assert _check(policy, "localhost", allow="localhost", resolved=["127.0.0.1"])
+    _denied(policy, "localhost", allow="localhost", resolved=["127.0.0.1"])
+    assert _check(policy, "splunk.lab", allow="127.0.0.0/8", resolved=["127.0.0.1"])
     meta = "metadata.google.internal"
     _denied(policy, meta, allow=meta, resolved=["169.254.169.254"])
 

@@ -22,12 +22,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from mcp_itsi._version import __version__
-from mcp_itsi.config.inbound_auth import (
-    InboundAuthConfigError,
-    auth_disabled,
-    enforce_http_auth_policy,
-    server_token_verifier,
-)
+from mcp_itsi.config.inbound_auth import enforce_http_auth_policy, resolve_inbound_auth_verifier
 from mcp_itsi.config.settings import ITSIServerSettings, load_settings
 from mcp_itsi.core.registration import (
     register_prompts,
@@ -42,14 +37,8 @@ logger = logging.getLogger(__name__)
 
 
 def _inbound_auth():
-    """Shared-secret verifier from ``MCP_SERVER_TOKEN``; None when auth is disabled or unset."""
-    if auth_disabled():
-        if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
-            raise InboundAuthConfigError(
-                "MCP_AUTH_DISABLED=true conflicts with MCP_SERVER_TOKEN. Remove MCP_AUTH_DISABLED."
-            )
-        return None
-    return server_token_verifier()
+    """Verifier from ``MCP_AUTH_PROVIDER``, ``MCP_SERVER_TOKEN``, or disable flags."""
+    return resolve_inbound_auth_verifier()
 
 
 def build_server(

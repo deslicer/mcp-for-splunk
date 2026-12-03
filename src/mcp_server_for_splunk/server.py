@@ -37,9 +37,8 @@ from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertis
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
 from mcp_server_for_splunk.core.inbound_auth import (
     InboundAuthConfigError,
-    auth_disabled,
     enforce_http_auth_policy,
-    server_token_verifier,
+    resolve_inbound_auth_verifier,
 )
 from mcp_server_for_splunk.core.loader import ComponentLoader
 from mcp_server_for_splunk.core.otel import (
@@ -500,122 +499,8 @@ async def ensure_components_loaded(server: FastMCP) -> None:
 
 # Initialize FastMCP with lifespan so tools can access the shared SplunkContext.
 # Components are still preloaded below for fastmcp CLI and health endpoint compatibility.
-# Optionally load auth verifier dynamically (module:attr) or via Supabase API fallback
-auth_verifier = None
-# Disable entirely (HTTP serving still requires loopback or an explicit ack; see main()).
-if auth_disabled():
-    if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
-        raise InboundAuthConfigError(
-            "MCP_AUTH_DISABLED=true conflicts with MCP_SERVER_TOKEN. Remove MCP_AUTH_DISABLED."
-        )
-    logger.warning("Auth disabled via MCP_AUTH_DISABLED=true")
-else:
-    # Highest priority: dynamic provider path from env
-    provider_spec = (os.getenv("MCP_AUTH_PROVIDER") or "").strip()
-    if provider_spec:
-        try:
-            import importlib
-            import inspect
-
-            module_name, attr_name = None, None
-            if ":" in provider_spec:
-                module_name, attr_name = provider_spec.split(":", 1)
-            else:
-                parts = provider_spec.rsplit(".", 1)
-                if len(parts) == 2:
-                    module_name, attr_name = parts[0], parts[1]
-            if module_name and attr_name:
-                mod = importlib.import_module(module_name)
-                target = getattr(mod, attr_name)
-                kwargs_str = (os.getenv("MCP_AUTH_PROVIDER_KWARGS") or "").strip()
-                kwargs = {}
-                if kwargs_str:
-                    try:
-                        kwargs = json.loads(kwargs_str)
-                    except json.JSONDecodeError as _json_err:
-                        logger.error(
-                            "Invalid MCP_AUTH_PROVIDER_KWARGS JSON (length=%s): %s",
-                            len(kwargs_str),
-                            _json_err,
-                        )
-                        raise SystemExit(
-                            "Invalid MCP_AUTH_PROVIDER_KWARGS JSON. Fix the JSON or unset MCP_AUTH_PROVIDER_KWARGS."
-                        ) from _json_err
-                if callable(target):
-                    try:
-                        sig = inspect.signature(target)
-                        params = sig.parameters
-                        required = [
-                            p
-                            for p in params.values()
-                            if p.default is inspect._empty
-                            and p.kind
-                            in (
-                                inspect.Parameter.POSITIONAL_ONLY,
-                                inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                                inspect.Parameter.KEYWORD_ONLY,
-                            )
-                        ]
-                        accepts_var_kw = any(
-                            p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-                        )
-                        if kwargs:
-                            if accepts_var_kw:
-                                call_kwargs = kwargs
-                            else:
-                                call_kwargs = {k: v for k, v in kwargs.items() if k in params}
-                            auth_verifier = target(**call_kwargs)
-                        else:
-                            if required:
-                                logger.warning(
-                                    "Dynamic auth provider '%s' requires arguments but none provided; set MCP_AUTH_PROVIDER_KWARGS",
-                                    provider_spec,
-                                )
-                                auth_verifier = None
-                            else:
-                                auth_verifier = target()
-                    except (ValueError, TypeError) as _sig_err:
-                        logger.warning(
-                            "Dynamic auth provider '%s' signature inspection/call issue: %s",
-                            provider_spec,
-                            _sig_err,
-                        )
-                        try:
-                            auth_verifier = target()
-                        except Exception as fallback_err:
-                            logger.debug(
-                                "Dynamic auth provider '%s' fallback bare call failed: %s",
-                                provider_spec,
-                                fallback_err,
-                            )
-                            auth_verifier = None
-                else:
-                    auth_verifier = target
-                if auth_verifier:
-                    logger.info("Using dynamic auth provider: %s", provider_spec)
-            else:
-                logger.error("Invalid MCP_AUTH_PROVIDER format: %s", provider_spec)
-                raise SystemExit(
-                    "MCP_AUTH_PROVIDER is set but invalid. Set MCP_AUTH_DISABLED=true to bypass."
-                )
-        except Exception as _e:
-            logger.error("Failed to import dynamic auth provider '%s': %s", provider_spec, _e)
-            raise SystemExit(
-                "MCP_AUTH_PROVIDER is set but failed to load. Set MCP_AUTH_DISABLED=true to bypass."
-            ) from _e
-
-        # If a provider was specified but did not yield a verifier, fail fast for security
-        if auth_verifier is None:
-            logger.error("MCP_AUTH_PROVIDER is set but no auth provider instance was created.")
-            raise SystemExit(
-                "Auth provider missing. Set MCP_AUTH_DISABLED=true to explicitly disable auth."
-            )
-        if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
-            logger.warning("MCP_SERVER_TOKEN is ignored because MCP_AUTH_PROVIDER is set")
-    else:
-        auth_verifier = server_token_verifier()
-        if auth_verifier is not None:
-            logger.info("Using shared bearer secret auth (MCP_SERVER_TOKEN)")
+# Inbound auth (shared bearer or MCP_AUTH_PROVIDER); see core.inbound_auth.
+auth_verifier = resolve_inbound_auth_verifier()
 
 # Handshake-era (pre-2026-07-28) Streamable HTTP can require sticky sessions.
 # Modern era is sessionless; MCP_STATELESS_HTTP still relaxes handshake-era coupling.

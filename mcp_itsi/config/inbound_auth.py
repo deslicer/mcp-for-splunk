@@ -11,7 +11,10 @@ The HTTP transport must never serve unauthenticated by omission:
 from __future__ import annotations
 
 import hmac
+import importlib
+import inspect
 import ipaddress
+import json
 import logging
 import os
 
@@ -78,6 +81,127 @@ def server_token_verifier() -> SharedSecretTokenVerifier | None:
             "(generate one with: openssl rand -hex 32)."
         )
     return SharedSecretTokenVerifier(configured)
+
+
+def _import_dynamic_auth_provider(provider_spec: str) -> TokenVerifier:
+    """Import and instantiate ``MCP_AUTH_PROVIDER``; exit the process on misconfiguration."""
+    module_name, attr_name = None, None
+    if ":" in provider_spec:
+        module_name, attr_name = provider_spec.split(":", 1)
+    else:
+        parts = provider_spec.rsplit(".", 1)
+        if len(parts) == 2:
+            module_name, attr_name = parts[0], parts[1]
+    if not module_name or not attr_name:
+        logger.error("Invalid MCP_AUTH_PROVIDER format: %s", provider_spec)
+        raise InboundAuthConfigError(
+            "MCP_AUTH_PROVIDER is set but invalid. Set MCP_AUTH_DISABLED=true to bypass."
+        )
+
+    try:
+        mod = importlib.import_module(module_name)
+        target = getattr(mod, attr_name)
+    except Exception as exc:
+        logger.error("Failed to import dynamic auth provider '%s': %s", provider_spec, exc)
+        raise InboundAuthConfigError(
+            "MCP_AUTH_PROVIDER is set but failed to load. Set MCP_AUTH_DISABLED=true to bypass."
+        ) from exc
+
+    kwargs_str = (os.getenv("MCP_AUTH_PROVIDER_KWARGS") or "").strip()
+    kwargs: dict[str, object] = {}
+    if kwargs_str:
+        try:
+            parsed = json.loads(kwargs_str)
+        except json.JSONDecodeError as json_err:
+            logger.error(
+                "Invalid MCP_AUTH_PROVIDER_KWARGS JSON (length=%s): %s",
+                len(kwargs_str),
+                json_err,
+            )
+            raise InboundAuthConfigError(
+                "Invalid MCP_AUTH_PROVIDER_KWARGS JSON. Fix the JSON or unset MCP_AUTH_PROVIDER_KWARGS."
+            ) from json_err
+        if not isinstance(parsed, dict):
+            raise InboundAuthConfigError("MCP_AUTH_PROVIDER_KWARGS must be a JSON object.")
+        kwargs = parsed
+
+    auth_verifier: TokenVerifier | None
+    if callable(target):
+        try:
+            sig = inspect.signature(target)
+            params = sig.parameters
+            required = [
+                p
+                for p in params.values()
+                if p.default is inspect._empty
+                and p.kind
+                in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                    inspect.Parameter.KEYWORD_ONLY,
+                )
+            ]
+            accepts_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            if kwargs:
+                call_kwargs = kwargs if accepts_var_kw else {k: v for k, v in kwargs.items() if k in params}
+                auth_verifier = target(**call_kwargs)
+            elif required:
+                logger.warning(
+                    "Dynamic auth provider '%s' requires arguments but none provided; "
+                    "set MCP_AUTH_PROVIDER_KWARGS",
+                    provider_spec,
+                )
+                auth_verifier = None
+            else:
+                auth_verifier = target()
+        except (ValueError, TypeError) as sig_err:
+            logger.warning(
+                "Dynamic auth provider '%s' signature inspection/call issue: %s",
+                provider_spec,
+                sig_err,
+            )
+            try:
+                auth_verifier = target()
+            except Exception as fallback_err:
+                logger.debug(
+                    "Dynamic auth provider '%s' fallback bare call failed: %s",
+                    provider_spec,
+                    fallback_err,
+                )
+                auth_verifier = None
+    else:
+        auth_verifier = target
+
+    if auth_verifier is None:
+        logger.error("MCP_AUTH_PROVIDER is set but no auth provider instance was created.")
+        raise InboundAuthConfigError(
+            "Auth provider missing. Set MCP_AUTH_DISABLED=true to explicitly disable auth."
+        )
+    logger.info("Using dynamic auth provider: %s", provider_spec)
+    return auth_verifier
+
+
+def resolve_inbound_auth_verifier() -> TokenVerifier | None:
+    """Configure inbound auth from ``MCP_AUTH_PROVIDER``, ``MCP_SERVER_TOKEN``, or disable flags."""
+    if auth_disabled():
+        if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
+            raise InboundAuthConfigError(
+                "MCP_AUTH_DISABLED=true conflicts with MCP_SERVER_TOKEN. Remove MCP_AUTH_DISABLED."
+            )
+        logger.warning("Auth disabled via MCP_AUTH_DISABLED=true")
+        return None
+
+    provider_spec = (os.getenv("MCP_AUTH_PROVIDER") or "").strip()
+    if provider_spec:
+        verifier = _import_dynamic_auth_provider(provider_spec)
+        if (os.getenv("MCP_SERVER_TOKEN") or "").strip():
+            logger.warning("MCP_SERVER_TOKEN is ignored because MCP_AUTH_PROVIDER is set")
+        return verifier
+
+    verifier = server_token_verifier()
+    if verifier is not None:
+        logger.info("Using shared bearer secret auth (MCP_SERVER_TOKEN)")
+    return verifier
 
 
 def enforce_http_auth_policy(*, auth_configured: bool, host: str | None) -> None:

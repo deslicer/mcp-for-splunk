@@ -191,7 +191,7 @@ All variables have safe defaults; everything below is optional.
 | `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` | — | Default basic-auth credentials. |
 | `SPLUNK_TOKEN` / `MCP_SPLUNK_TOKEN` | — | Default bearer token. |
 | `SPLUNK_SESSION_TOKEN` / `MCP_SPLUNK_SESSION_TOKEN` | — | Default splunkd session token. |
-| `SPLUNK_VERIFY_SSL` | unset (verify) | Unset: verify, `X-Splunk-Verify-SSL: false` may opt out. `true`: always verify, headers cannot override. `false`: lab/self-signed default, headers may re-enable. |
+| `SPLUNK_VERIFY_SSL` | unset (verify) | Unset: always verify; headers cannot disable. `true`: always verify. `false`: lab mode; headers may opt out or re-enable per request. |
 
 ## Capabilities at a glance
 

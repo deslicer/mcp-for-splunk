@@ -101,7 +101,8 @@ Notes:
 - Shared bearer secret: without `MCP_AUTH_PROVIDER`, set `MCP_SERVER_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`). Clients send `Authorization: Bearer <MCP_SERVER_TOKEN>`; the server compares it in constant time. Send the Splunk credential in `X-Splunk-Token`, not `Authorization`.
 - **Fail closed:** the HTTP transport refuses to start when neither `MCP_AUTH_PROVIDER` nor `MCP_SERVER_TOKEN` is configured.
 - `MCP_AUTH_DISABLED=true` (local development only) is accepted on a loopback bind (`127.0.0.1`). On any other bind it also requires `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`, and the server logs a security warning at startup. It cannot be combined with `MCP_SERVER_TOKEN`.
-- The standalone ITSI server (`mcp-itsi-server`) follows the same rules with `MCP_SERVER_TOKEN`.
+- The standalone ITSI server (`mcp-itsi-server`) follows the same rules (`MCP_AUTH_PROVIDER` or `MCP_SERVER_TOKEN`).
+- **Hosted / SaaS (e.g. Deslicer AI):** configure `MCP_AUTH_PROVIDER` with a JWT verifier for the platform session token sent in `Authorization: Bearer …`. When a provider is set, `MCP_SERVER_TOKEN` is ignored. Splunk credentials belong in `X-Splunk-Token`, not `Authorization`. Enterprise / internal callers that use a shared secret instead of JWT set `MCP_SERVER_TOKEN` only (no provider).
 
 ## 🔧 Reference configuration
 

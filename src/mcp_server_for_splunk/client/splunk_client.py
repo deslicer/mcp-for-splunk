@@ -135,8 +135,10 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
                 if splunk_key == "port":
                     config[splunk_key] = int(value)
                 elif splunk_key == "verify":
-                    if operator_verify is not True:
+                    if operator_verify is False:
                         config[splunk_key] = parse_verify_flag(value, config["verify"])
+                    elif operator_verify is None:
+                        config[splunk_key] = True
                 else:
                     config[splunk_key] = value
 

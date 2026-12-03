@@ -44,7 +44,11 @@ def _nets(*cidrs: str) -> tuple[IPNetwork, ...]:
 
 
 METADATA_NETWORKS = _nets(
-    "169.254.169.254/32", "169.254.170.2/32", "100.100.100.200/32", "fd00:ec2::254/128"
+    "169.254.169.254/32",
+    "169.254.170.2/32",
+    "100.100.100.200/32",
+    "168.63.129.16/32",  # Azure wire server (host metadata)
+    "fd00:ec2::254/128",
 )
 HARD_BLOCKED_NETWORKS = _nets(
     "0.0.0.0/8",
@@ -119,6 +123,7 @@ class HostAllowlist:
                 networks.append(ipaddress.ip_network(entry.strip("[]"), strict=False))
                 continue
             except ValueError:
+                # Not an IP/CIDR token; validate as a hostname below.
                 pass
             name = entry.rstrip(".")
             if _HOSTNAME_RE.match(name):
@@ -223,10 +228,9 @@ def evaluate_host(
     resolved = [r for r in (_parse_ip(a) for a in resolver(value)) if r is not None]
     if not resolved:
         raise denied
+    private_ok = exact or by_suffix
     for r in resolved:
-        if exact and not _containing(r, METADATA_NETWORKS):
-            continue
-        if not _ip_allowed(allowlist, r, private_ok=by_suffix):
+        if not _ip_allowed(allowlist, r, private_ok=private_ok):
             raise denied
     return HostDecision(value, str(resolved[0]))
 

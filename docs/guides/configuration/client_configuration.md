@@ -227,9 +227,10 @@ carries that MCP secret and the Splunk credential must use `X-Splunk-Token`.
 - Server credentials from `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` /
   `SPLUNK_TOKEN` are only sent to `SPLUNK_HOST`. A different header host
   must carry its own credentials, or the request is rejected.
-- TLS verification is on by default. `X-Splunk-Verify-SSL: false` can turn
-  it off only when the operator has not set `SPLUNK_VERIFY_SSL=true`; an
-  explicit operator `true` cannot be overridden by headers. Unrecognized
+- TLS verification is on by default. When `SPLUNK_VERIFY_SSL` is unset or
+  `true`, request headers cannot disable verification. Set
+  `SPLUNK_VERIFY_SSL=false` explicitly for lab stacks; then
+  `X-Splunk-Verify-SSL` may opt in or out per request. Unrecognized header
   values keep the default.
 
 > **Tip**: Create a token in Splunk Web under **Settings → Tokens**, or via the

@@ -10,7 +10,9 @@ class TLSVerificationPolicy:
 
     * ``True``  -- operator pinned verification on; headers cannot disable it.
     * ``False`` -- operator turned it off (lab); a header may turn it back on.
-    * ``None``  -- unset; verify by default, an explicit header may disable it.
+    * ``None``  -- unset; verify by default; headers cannot disable verification.
+    * ``False`` -- lab mode (``SPLUNK_VERIFY_SSL=false``); headers may re-enable
+      or opt out per request.
     """
 
     _ENABLED_VALUES = frozenset({"1", "true", "yes", "y", "on"})
@@ -30,5 +32,7 @@ class TLSVerificationPolicy:
         if value in self._ENABLED_VALUES:
             return True
         if value in self._DISABLED_VALUES:
-            return False
+            if self._operator_verification_enabled is False:
+                return False
+            return True
         return default

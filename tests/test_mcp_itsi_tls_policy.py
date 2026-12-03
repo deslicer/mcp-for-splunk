@@ -32,10 +32,10 @@ class TestTLSVerificationPolicy:
         assert policy.resolve(None) is True
         assert policy.resolve("garbage") is True
 
-    def test_unset_operator_allows_explicit_header_opt_out(self):
+    def test_unset_operator_rejects_header_opt_out(self):
         policy = TLSVerificationPolicy(operator_verification_enabled=None)
 
-        assert policy.resolve("false") is False
+        assert policy.resolve("false") is True
 
 
 class TestITSIRequestTLSConfiguration:

@@ -2,6 +2,7 @@
 
 import asyncio
 import importlib
+import json
 
 import pytest
 from fastmcp import FastMCP
@@ -159,3 +160,14 @@ def test_itsi_standalone_rejects_disabled_plus_token(monkeypatch):
     monkeypatch.setenv("MCP_SERVER_TOKEN", GOOD_TOKEN)
     with pytest.raises(SystemExit, match="conflicts"):
         itsi_server.build_server(settings=ITSIServerSettings())
+
+
+def test_itsi_standalone_uses_auth_provider(monkeypatch):
+    from mcp_itsi import server as itsi_server
+    from mcp_itsi.config.inbound_auth import SharedSecretTokenVerifier
+
+    monkeypatch.setenv("MCP_AUTH_PROVIDER", f"{SharedSecretTokenVerifier.__module__}:SharedSecretTokenVerifier")
+    monkeypatch.setenv("MCP_AUTH_PROVIDER_KWARGS", json.dumps({"expected": GOOD_TOKEN}))
+
+    mcp, _ = itsi_server.build_server(settings=ITSIServerSettings())
+    assert mcp.auth is not None
