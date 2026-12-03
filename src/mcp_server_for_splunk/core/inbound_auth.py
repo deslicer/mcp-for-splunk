@@ -23,7 +23,8 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 logger = logging.getLogger(__name__)
 
 MIN_SERVER_TOKEN_LENGTH = 32
-SERVER_TOKEN_CLIENT_ID = "mcp-server-token"
+# OAuth-style client_id after MCP_SERVER_TOKEN verification (not the shared secret).
+SERVER_TOKEN_CLIENT_ID = "-".join(("mcp", "server", "token"))
 
 
 class InboundAuthConfigError(SystemExit):

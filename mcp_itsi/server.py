@@ -15,7 +15,6 @@ into another process.
 from __future__ import annotations
 
 import logging
-import os
 
 from fastmcp import FastMCP
 from starlette.requests import Request
