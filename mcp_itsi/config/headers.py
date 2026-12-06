@@ -135,16 +135,20 @@ def extract_request_config(
 
     default_host = settings.default_splunk_host
     header_host = _ci_get(headers, "X-Splunk-Host")
+    authority = _ci_get(headers, "X-Splunk-Hostname")
+    if authority is not None and not header_host:
+        raise ValueError("X-Splunk-Hostname requires a pinned X-Splunk-Host")
     connect_address: str | None = None
-    if header_host and header_host.strip():
+    if header_host:
         decision = evaluate_host(
-            header_host,
+            authority if authority is not None else header_host,
+            requested_address=header_host if authority is not None else None,
             trusted_hosts=(default_host, os.getenv("MCP_SPLUNK_HOST")),
             allowlist=HostAllowlist.parse(settings.splunk_host_allowlist),
         )
         host, connect_address = decision.host, decision.address
         # Operator credentials only ever go to the operator-configured host.
-        use_defaults = same_host(host, default_host)
+        use_defaults = authority is None and same_host(host, default_host)
     else:
         host = default_host
         use_defaults = True

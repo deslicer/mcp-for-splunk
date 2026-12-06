@@ -6,6 +6,7 @@ Provides consistent interfaces and shared functionality for all MCP components.
 
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from typing import Any
 
 from fastmcp import Context
@@ -169,6 +170,8 @@ class BaseTool(ABC):
             except SplunkHostNotAllowedError:
                 raise
             except Exception as e:
+                if isinstance(tool_level_config, Mapping) and "splunk_hostname" in tool_level_config:
+                    raise
                 self.logger.warning(f"Failed to connect with tool-level config: {e}")
 
         # Priority 2: MCP client configuration
@@ -182,6 +185,8 @@ class BaseTool(ABC):
             except SplunkHostNotAllowedError:
                 raise
             except Exception as e:
+                if isinstance(client_config, Mapping) and "splunk_hostname" in client_config:
+                    raise
                 self.logger.warning(f"Failed to connect with MCP client config: {e}")
 
         # Priority 3: Server default connection
@@ -279,6 +284,12 @@ class BaseTool(ABC):
             except SplunkHostNotAllowedError as e:
                 return SplunkAvailability(False, error=str(e), error_code="host_not_allowed")
             except Exception as e:
+                if isinstance(client_config, Mapping) and "splunk_hostname" in client_config:
+                    return SplunkAvailability(
+                        False,
+                        error=splunk_client.format_degraded_splunk_message(e),
+                        error_code=classify_splunk_error(e, default="connection_failed"),
+                    )
                 connect_error = e
                 logger.warning(
                     "Client-config Splunk connection failed in availability check: %s",

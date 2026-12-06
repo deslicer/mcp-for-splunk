@@ -90,6 +90,9 @@ class ClientConfigCacheKeyResolver:
             return None
 
         parts = [f"host:{host.lower()}"]
+        authority = extract_header(headers, "X-Splunk-Hostname")
+        if authority:
+            parts.append(f"authority:{authority.lower()}")
         port = extract_header(headers, "X-Splunk-Port", "x-splunk-port")
         if port:
             parts.append(f"port:{port}")

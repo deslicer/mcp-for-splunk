@@ -93,13 +93,21 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
         config["token"] = splunk_cred_from_env_session
 
     if client_config:
-        client_host = (
-            client_config.get("splunk_host") if isinstance(client_config, Mapping) else None
-        )
-        if client_host not in (None, ""):
+        if not isinstance(client_config, Mapping):
+            raise TypeError("Splunk client config must be a mapping")
+        client_host = client_config.get("splunk_host")
+        authority = client_config.get("splunk_hostname")
+        if authority is not None:
+            if not client_host:
+                raise SplunkHostNotAllowedError("X-Splunk-Hostname requires a pinned X-Splunk-Host")
+            decision = enforce_splunk_host_policy(authority, requested_address=client_host)
+        elif client_host not in (None, ""):
             decision = enforce_splunk_host_policy(client_host)
+        else:
+            decision = None
+        if decision is not None:
             client_host = decision.host
-            if not same_host(client_host, env_host):
+            if authority is not None or not same_host(client_host, env_host):
                 for key in _ENV_CREDENTIAL_KEYS:
                     config.pop(key, None)
                 if not _has_caller_credentials(client_config):
