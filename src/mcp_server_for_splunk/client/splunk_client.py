@@ -69,6 +69,7 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
 
     Raises:
         SplunkHostNotAllowedError: If the client-supplied host violates policy
+        ValueError: If the effective connection scheme is unsupported
     """
     env_host = os.getenv("SPLUNK_HOST") or "localhost"
     operator_verify = explicit_verify_flag(os.getenv("SPLUNK_VERIFY_SSL"))
@@ -142,6 +143,12 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
                 else:
                     config[splunk_key] = value
 
+    scheme = config["scheme"]
+    if isinstance(scheme, str):
+        scheme = scheme.strip().lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Splunk scheme must be http or https")
+    config["scheme"] = scheme
     return config
 
 

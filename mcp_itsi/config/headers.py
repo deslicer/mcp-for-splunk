@@ -44,6 +44,12 @@ class ITSIRequestConfig:
     # Validated IP the host policy resolved; connections go here (DNS rebinding).
     connect_address: str | None = None
 
+    def __post_init__(self) -> None:
+        scheme = self.splunk_scheme.strip().lower()
+        if scheme not in ("http", "https"):
+            raise ValueError("Splunk scheme must be http or https")
+        self.splunk_scheme = scheme
+
     @staticmethod
     def _url_host(host: str) -> str:
         return f"[{host}]" if ":" in host else host

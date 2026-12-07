@@ -7,7 +7,24 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from mcp_server_for_splunk.client.splunk_client import get_splunk_config
+from mcp_server_for_splunk.client.splunk_client import get_splunk_service as connect_splunk_service
 from mcp_server_for_splunk.splunk_client import get_splunk_service
+
+
+@pytest.mark.parametrize("client_config", [{}, {"splunk_scheme": "ftp"}])
+def test_splunk_connection_rejects_unsupported_scheme(client_config, monkeypatch):
+    monkeypatch.setenv("SPLUNK_SCHEME", "https" if client_config else "ftp")
+
+    with patch("mcp_server_for_splunk.client.splunk_client.client.connect") as connect:
+        with pytest.raises(ValueError, match="Splunk scheme must be http or https"):
+            connect_splunk_service(client_config)
+        connect.assert_not_called()
+
+
+@pytest.mark.parametrize("scheme, expected", [("http", "http"), (" HTTPS ", "https")])
+def test_splunk_config_accepts_http_schemes(scheme, expected):
+    assert get_splunk_config({"splunk_scheme": scheme})["scheme"] == expected
 
 
 class TestSplunkClientConnection:

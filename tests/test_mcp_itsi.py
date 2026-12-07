@@ -84,6 +84,28 @@ def test_extract_request_config_token_auth():
     assert cfg.has_credentials() is True
 
 
+@pytest.mark.parametrize("headers", [{}, {"X-Splunk-Scheme": "ftp"}])
+def test_extract_request_config_rejects_unsupported_scheme(headers):
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com",
+        default_splunk_scheme="https" if headers else "ftp",
+    )
+
+    with pytest.raises(ValueError, match="Splunk scheme must be http or https"):
+        extract_request_config({**headers, "X-Splunk-Token": "abc"}, settings)
+
+
+@pytest.mark.parametrize("scheme, expected", [("http", "http"), (" HTTPS ", "https")])
+def test_extract_request_config_accepts_http_schemes(scheme, expected):
+    settings = ITSIServerSettings(default_splunk_host="splunk.example.com")
+    config = extract_request_config(
+        {"X-Splunk-Scheme": scheme, "X-Splunk-Token": "abc"},
+        settings,
+    )
+
+    assert config.base_url == f"{expected}://splunk.example.com:8089"
+
+
 def test_extract_request_config_auth_token_header_alias():
     settings = ITSIServerSettings(default_splunk_host="so1")
     cfg = extract_request_config({"auth_token": "from-alias"}, settings)
