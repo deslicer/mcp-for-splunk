@@ -155,3 +155,6 @@ f7bd2ee5e3ea6f3599ab9a60bc8ed6d6c59f1a31:tests/test_mcp_itsi.py:splunk-password:
 
 # PR #295: boolean presence check for an environment-sourced bearer credential.
 51673e710d886866a0cccdd9b78eb1fd0cd9b417:src/mcp_server_for_splunk/cli/build_and_run.py:generic-credential:579
+
+# Receiver HTTP bind scope: the historical Python ContextVar reset marker.
+cc5cff5efb274e4732284e99b298e2434b2e52e4:src/mcp_server_for_splunk/core/inbound_auth.py:generic-credential:267
