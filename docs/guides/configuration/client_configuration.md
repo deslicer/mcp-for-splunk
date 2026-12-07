@@ -225,13 +225,16 @@ carries that MCP secret and the Splunk credential must use `X-Splunk-Token`.
   `127.0.0.0/8`; cloud metadata needs the exact metadata IP. Broad CIDRs
   such as `0.0.0.0/0` never unlock either. The old `*` entry is ignored.
 - Server credentials from `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` /
-  `SPLUNK_TOKEN` are only sent to `SPLUNK_HOST`. A different header host
-  must carry its own credentials, or the request is rejected.
+  `SPLUNK_TOKEN` apply only to the configured Splunk host, port, and scheme.
+  A request that changes any of these must supply its own credentials.
+  A failed request connection stops the tool before it can use another
+  connection.
 - TLS verification is on by default. When `SPLUNK_VERIFY_SSL` is unset or
   `true`, request headers cannot disable verification. Set
   `SPLUNK_VERIFY_SSL=false` explicitly for lab stacks; then
   `X-Splunk-Verify-SSL` may opt in or out per request. Unrecognized header
-  values keep the default.
+  values keep the default. Plain Splunk HTTP also requires this explicit
+  operator opt-out.
 
 > **Tip**: Create a token in Splunk Web under **Settings → Tokens**, or via the
 > `/services/authorization/tokens` REST endpoint. See the

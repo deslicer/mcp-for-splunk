@@ -31,7 +31,6 @@ logger = logging.getLogger(__name__)
 # Bound SDK connect and socket reads, including result bodies.
 SPLUNK_REQUEST_TIMEOUT_SECONDS = 30.0
 
-_ENV_CREDENTIAL_KEYS = ("username", "password", "splunkToken", "token")
 _CALLER_CREDENTIAL_KEYS = (
     "splunk_username",
     "splunk_password",
@@ -49,6 +48,15 @@ def _has_caller_credentials(client_config: Mapping[str, Any]) -> bool:
     )
 
 
+def _normalize_scheme(value: object) -> str:
+    if not isinstance(value, str):
+        raise ValueError("Splunk scheme must be http or https")
+    scheme = value.strip().lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Splunk scheme must be http or https")
+    return scheme
+
+
 def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Get Splunk configuration from client config or environment variables.
@@ -59,7 +67,7 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
       3. Username + password basic auth
 
     A client-supplied host must pass :mod:`core.splunk_host_policy`, and
-    environment credentials are never sent to a host other than ``SPLUNK_HOST``.
+    environment credentials apply only to the operator's host, port and scheme.
 
     Args:
         client_config: Optional configuration provided by the MCP client
@@ -69,73 +77,69 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
 
     Raises:
         SplunkHostNotAllowedError: If the client-supplied host violates policy
-        ValueError: If the effective connection scheme is unsupported
+        ValueError: If the effective connection scheme is unsupported or HTTP is disabled
     """
     env_host = os.getenv("SPLUNK_HOST") or "localhost"
+    env_port = int(os.getenv("SPLUNK_PORT", 8089))
+    env_scheme = os.getenv("SPLUNK_SCHEME", "https").strip().lower()
     operator_verify = explicit_verify_flag(os.getenv("SPLUNK_VERIFY_SSL"))
-    # Start with environment variables as defaults
+    request = client_config or {}
+    requested_port = request.get("splunk_port")
+    port = env_port if requested_port in (None, "") else int(requested_port)
+    requested_scheme = request.get("splunk_scheme")
+    scheme = _normalize_scheme(env_scheme if requested_scheme in (None, "") else requested_scheme)
+    if scheme == "http" and operator_verify is not False:
+        raise ValueError("Splunk HTTP requires the operator setting SPLUNK_VERIFY_SSL=false")
+
+    host = env_host
+    pinned_address = None
+    requested_host = request.get("splunk_host")
+    if requested_host not in (None, ""):
+        decision = enforce_splunk_host_policy(requested_host)
+        host, pinned_address = decision.host, decision.address
+
     config: dict[str, Any] = {
-        "host": env_host,
-        "port": int(os.getenv("SPLUNK_PORT", 8089)),
-        "username": os.getenv("SPLUNK_USERNAME"),
-        "password": os.getenv("SPLUNK_PASSWORD"),
-        "scheme": os.getenv("SPLUNK_SCHEME", "https"),
+        "host": host,
+        "port": port,
+        "scheme": scheme,
         "verify": operator_verify is not False,
     }
+    if pinned_address:
+        config[PINNED_ADDRESS_KEY] = pinned_address
 
-    # Bearer / access token from environment maps to splunklib's ``splunkToken``
-    splunk_cred_from_env_bearer = os.getenv("SPLUNK_TOKEN")
-    if splunk_cred_from_env_bearer:
-        config["splunkToken"] = splunk_cred_from_env_bearer
-
-    # Existing session token (rare) maps to splunklib's ``token``
-    splunk_cred_from_env_session = os.getenv("SPLUNK_SESSION_TOKEN")
-    if splunk_cred_from_env_session:
-        config["token"] = splunk_cred_from_env_session
-
-    if client_config:
-        client_host = (
-            client_config.get("splunk_host") if isinstance(client_config, Mapping) else None
+    if same_host(host, env_host) and port == env_port and scheme == env_scheme:
+        config["username"] = os.getenv("SPLUNK_USERNAME")
+        config["password"] = os.getenv("SPLUNK_PASSWORD")
+        if env_bearer := os.getenv("SPLUNK_TOKEN"):
+            config["splunkToken"] = env_bearer
+        if env_session := os.getenv("SPLUNK_SESSION_TOKEN"):
+            config["token"] = env_session
+    elif not _has_caller_credentials(request):
+        raise SplunkHostNotAllowedError(
+            f"Splunk endpoint for host '{host}' requires caller-supplied credentials"
         )
-        if client_host not in (None, ""):
-            decision = enforce_splunk_host_policy(client_host)
-            client_host = decision.host
-            if not same_host(client_host, env_host):
-                for key in _ENV_CREDENTIAL_KEYS:
-                    config.pop(key, None)
-                if not _has_caller_credentials(client_config):
-                    raise SplunkHostNotAllowedError(
-                        f"Splunk host '{client_host}' requires caller-supplied credentials"
-                    )
-            if decision.address:
-                config[PINNED_ADDRESS_KEY] = decision.address
-            client_config = {**client_config, "splunk_host": client_host}
 
+    if request:
         # Map client config keys to splunklib client.connect kwargs (build bearer/session
         # keys dynamically so secret scanners do not match ``splunk_token`` literals).
         _tok = "token"
         _splunk_t = "splunk_" + _tok
         _splunk_session_t = "splunk_session_" + _tok
         key_mapping = {  # nosec B105 - config key names, not credential values
-            "splunk_host": "host",
-            "splunk_port": "port",
             "splunk_username": "username",
             "splunk_password": "password",
-            "splunk_scheme": "scheme",
             "splunk_verify_ssl": "verify",
         }
         key_mapping[_splunk_t] = "splunkToken"
         key_mapping[_splunk_session_t] = "token"
 
         for client_key, splunk_key in key_mapping.items():
-            if client_key in client_config:
-                value = client_config[client_key]
+            if client_key in request:
+                value = request[client_key]
                 if value is None or value == "":
                     continue
 
-                if splunk_key == "port":
-                    config[splunk_key] = int(value)
-                elif splunk_key == "verify":
+                if splunk_key == "verify":
                     if operator_verify is False:
                         config[splunk_key] = parse_verify_flag(value, config["verify"])
                     elif operator_verify is None:
@@ -143,12 +147,6 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
                 else:
                     config[splunk_key] = value
 
-    scheme = config["scheme"]
-    if isinstance(scheme, str):
-        scheme = scheme.strip().lower()
-    if scheme not in ("http", "https"):
-        raise ValueError("Splunk scheme must be http or https")
-    config["scheme"] = scheme
     return config
 
 

@@ -97,13 +97,42 @@ def test_extract_request_config_rejects_unsupported_scheme(headers):
 
 @pytest.mark.parametrize("scheme, expected", [("http", "http"), (" HTTPS ", "https")])
 def test_extract_request_config_accepts_http_schemes(scheme, expected):
-    settings = ITSIServerSettings(default_splunk_host="splunk.example.com")
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com", default_splunk_verify_ssl=False
+    )
     config = extract_request_config(
         {"X-Splunk-Scheme": scheme, "X-Splunk-Token": "abc"},
         settings,
     )
 
     assert config.base_url == f"{expected}://splunk.example.com:8089"
+
+
+def test_extract_request_config_http_requires_operator_opt_out():
+    settings = ITSIServerSettings(default_splunk_host="splunk.example.com")
+    with pytest.raises(ValueError, match="requires the operator setting"):
+        extract_request_config({"X-Splunk-Scheme": "http", "X-Splunk-Verify-SSL": "false"}, settings)
+
+
+@pytest.mark.parametrize("override", [{"X-Splunk-Port": "8443"}, {"X-Splunk-Scheme": "http"}])
+def test_extract_request_config_keeps_operator_credentials_on_configured_endpoint(override):
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com",
+        default_splunk_username="operator",
+        default_splunk_password="operator-password-fixture",
+        default_splunk_token="operator-fixture",
+        default_splunk_session_token="operator-session-fixture",
+        default_splunk_verify_ssl=False,
+    )
+
+    with pytest.raises(ValueError, match="No Splunk credentials provided"):
+        extract_request_config(override, settings)
+
+    config = extract_request_config({**override, "X-Splunk-Token": "request-fixture"}, settings)
+    assert config.splunk_token == "request-fixture"
+    assert config.splunk_username is None
+    assert config.splunk_password is None
+    assert config.splunk_session_token is None
 
 
 def test_extract_request_config_auth_token_header_alias():

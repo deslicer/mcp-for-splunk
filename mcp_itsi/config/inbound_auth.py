@@ -17,14 +17,21 @@ import ipaddress
 import json
 import logging
 import os
+from contextvars import ContextVar
+from typing import Any
 
+from fastmcp import FastMCP, settings
 from fastmcp.server.auth import AccessToken, TokenVerifier
+from fastmcp.server.http import StarletteWithLifespan
 
 logger = logging.getLogger(__name__)
 
 MIN_SERVER_TOKEN_LENGTH = 32
 # OAuth-style client_id after MCP_SERVER_TOKEN verification (not the shared secret).
 SERVER_TOKEN_CLIENT_ID = "mcp-server-token"  # nosec B105
+_http_bind: ContextVar[tuple[FastMCP, str | None] | None] = ContextVar(
+    "splunk_mcp_http_bind", default=None
+)
 
 
 class InboundAuthConfigError(SystemExit):
@@ -231,3 +238,34 @@ def enforce_http_auth_policy(*, auth_configured: bool, host: str | None) -> None
         "127.0.0.1, set MCP_SERVER_TOKEN, or (private network only) also set "
         "MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true."
     )
+
+
+class AuthenticatedFastMCP(FastMCP):
+    """Apply the inbound auth policy whenever an HTTP app is built."""
+
+    def http_app(
+        self, *args: Any, bind_host: str | None = None, **kwargs: Any
+    ) -> StarletteWithLifespan:
+        bind = _http_bind.get()
+        if bind is not None and bind[0] is self:
+            bind_host = bind[1]
+        enforce_http_auth_policy(auth_configured=self.auth is not None, host=bind_host)
+        return super().http_app(*args, **kwargs)
+
+    async def run_http_async(self, *args: Any, **kwargs: Any) -> None:
+        run = super().run_http_async
+        # FastMCP knows the actual bind address here, but doesn't pass it to http_app().
+        options = inspect.signature(run).bind(*args, **kwargs).arguments
+        host = options.get("host")
+        if host is None:
+            host = settings.host
+        uvicorn_config = options.get("uvicorn_config") or {}
+        if options.get("sockets") is not None or any(
+            uvicorn_config.get(key) is not None for key in ("fd", "uds")
+        ):
+            host = None
+        token = _http_bind.set((self, host))
+        try:
+            await run(*args, **kwargs)
+        finally:
+            _http_bind.reset(token)

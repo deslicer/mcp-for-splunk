@@ -802,6 +802,18 @@ def setup_test_environment(sample_env_vars):
         yield
 
 
+@pytest.fixture
+def loopback_http_app():
+    """Build the real HTTP app with the explicit loopback development opt-out."""
+    from mcp_server_for_splunk.server import create_root_app
+
+    def build(server):
+        with patch.dict(os.environ, {"MCP_AUTH_DISABLED": "true"}):
+            return create_root_app(server, bind_host="127.0.0.1")
+
+    return build
+
+
 @pytest.fixture(autouse=True)
 def mock_splunk_get_service(mock_splunk_service):
     """Autouse fixture to mock Splunk service access for all tools.

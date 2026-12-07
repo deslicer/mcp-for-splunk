@@ -8,6 +8,7 @@ import pytest
 from fastmcp import FastMCP
 from starlette.testclient import TestClient
 
+from mcp_itsi.config import inbound_auth as itsi_inbound_auth
 from mcp_itsi.config.settings import ITSIServerSettings
 from mcp_server_for_splunk.core import inbound_auth
 from mcp_server_for_splunk.core.inbound_auth import (
@@ -113,7 +114,9 @@ def _post_initialize(client: TestClient, headers: dict[str, str]):
 
 
 def test_asgi_mcp_endpoint_requires_bearer():
-    mcp = FastMCP(name="auth-probe", auth=SharedSecretTokenVerifier(GOOD_TOKEN))
+    mcp = inbound_auth.AuthenticatedFastMCP(
+        name="auth-probe", auth=SharedSecretTokenVerifier(GOOD_TOKEN)
+    )
     app = mcp.http_app(path="/mcp", transport="http", stateless_http=True, json_response=True)
     with TestClient(app, base_url="http://localhost") as client:
         assert _post_initialize(client, {}).status_code == 401
@@ -124,7 +127,7 @@ def test_asgi_mcp_endpoint_requires_bearer():
 
 def test_server_main_refuses_to_serve_without_auth(monkeypatch):
     server = importlib.import_module("mcp_server_for_splunk.server")
-    monkeypatch.setattr(server, "auth_verifier", None)
+    monkeypatch.setattr(server.mcp, "auth", None)
 
     async def _must_not_load(_mcp):
         raise AssertionError("main() must refuse before loading components")
@@ -132,6 +135,44 @@ def test_server_main_refuses_to_serve_without_auth(monkeypatch):
     monkeypatch.setattr(server, "ensure_components_loaded", _must_not_load)
     with pytest.raises(SystemExit):
         asyncio.run(server.main(host="0.0.0.0", port=18999))
+
+
+def test_root_app_factory_requires_auth_without_a_loopback_opt_out():
+    server = importlib.import_module("mcp_server_for_splunk.server")
+    with pytest.raises(InboundAuthConfigError, match="MCP_SERVER_TOKEN"):
+        server.create_root_app(FastMCP(name="no-auth"))
+
+
+@pytest.mark.parametrize("auth", [inbound_auth, itsi_inbound_auth], ids=["sdk", "itsi"])
+def test_direct_http_app_requires_auth_for_unknown_bind(auth, monkeypatch):
+    mcp = auth.AuthenticatedFastMCP(name="no-auth")
+    with pytest.raises(auth.InboundAuthConfigError, match="MCP_SERVER_TOKEN"):
+        mcp.http_app()
+
+    monkeypatch.setenv("MCP_AUTH_DISABLED", "true")
+    with pytest.raises(auth.InboundAuthConfigError, match="ACK_INTERNAL_ONLY"):
+        mcp.http_app()
+
+    assert mcp.http_app(bind_host="127.0.0.1") is not None
+
+
+@pytest.mark.parametrize("auth", [inbound_auth, itsi_inbound_auth], ids=["sdk", "itsi"])
+@pytest.mark.asyncio
+async def test_http_runner_uses_effective_bind_for_auth_policy(auth, monkeypatch):
+    async def build_only(self, *, host=None, sockets=None):
+        self.http_app()
+
+    monkeypatch.setattr(FastMCP, "run_http_async", build_only)
+    monkeypatch.setenv("MCP_AUTH_DISABLED", "true")
+    mcp = auth.AuthenticatedFastMCP(name="no-auth")
+
+    await mcp.run_http_async(host="127.0.0.1")
+    with pytest.raises(auth.InboundAuthConfigError, match="ACK_INTERNAL_ONLY"):
+        await mcp.run_http_async(host="0.0.0.0")
+    with pytest.raises(auth.InboundAuthConfigError, match="ACK_INTERNAL_ONLY"):
+        await mcp.run_http_async(host="127.0.0.1", sockets=[])
+    with pytest.raises(auth.InboundAuthConfigError, match="ACK_INTERNAL_ONLY"):
+        mcp.http_app()
 
 
 def test_itsi_standalone_refuses_http_without_auth(monkeypatch):

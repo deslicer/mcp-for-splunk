@@ -36,6 +36,7 @@ from mcp_server_for_splunk.core.client_config_cache import (
 from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertiser
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
 from mcp_server_for_splunk.core.inbound_auth import (
+    AuthenticatedFastMCP,
     enforce_http_auth_policy,
     resolve_inbound_auth_verifier,
 )
@@ -509,7 +510,7 @@ JSON_RESPONSE = os.getenv("MCP_JSON_RESPONSE", "true").strip().lower() == "true"
 HOST_ORIGIN_PROTECTION = os.getenv("FASTMCP_HTTP_HOST_ORIGIN_PROTECTION", "auto")
 HTTP_SESSION_MODE = HttpSessionModeAdvertiser.from_env()
 
-mcp = FastMCP(
+mcp = AuthenticatedFastMCP(
     name="MCP Server for Splunk",
     version=HTTP_SESSION_MODE.version,
     auth=auth_verifier,
@@ -1078,7 +1079,7 @@ def get_mcp() -> FastMCP:
     return mcp
 
 
-def create_root_app(server: FastMCP) -> Starlette:
+def create_root_app(server: FastMCP, *, bind_host: str | None = None) -> Starlette:
     """Create the Starlette root app hosting the MCP HTTP app and middleware.
 
     - Builds the MCP app with path "/mcp"
@@ -1101,6 +1102,10 @@ def create_root_app(server: FastMCP) -> Starlette:
         http_app_kwargs["host_origin_protection"] = protection
     except Exception:  # nosec B110
         pass
+    if isinstance(server, AuthenticatedFastMCP):
+        http_app_kwargs["bind_host"] = bind_host
+    else:
+        enforce_http_auth_policy(auth_configured=server.auth is not None, host=bind_host)
     mcp_app = server.http_app(**http_app_kwargs)
 
     # Parent Starlette application that applies middleware to the initial HTTP handshake
@@ -1153,14 +1158,14 @@ async def main(host: str | None = None, port: int | None = None):
     port = port or env_port
     host = host or env_host
 
-    enforce_http_auth_policy(auth_configured=auth_verifier is not None, host=host)
+    enforce_http_auth_policy(auth_configured=mcp.auth is not None, host=host)
     logger.info(f"Starting modular MCP server on {host}:{port}")
 
     # Ensure components are loaded at server startup for health endpoints
     await ensure_components_loaded(mcp)
 
     # Build the application via factory
-    root_app = create_root_app(mcp)
+    root_app = create_root_app(mcp, bind_host=host)
     # Use uvicorn to run the server
     try:
         import uvicorn

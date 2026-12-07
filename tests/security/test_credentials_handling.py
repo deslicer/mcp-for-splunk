@@ -19,14 +19,14 @@ class TestPasswordMaskingInResponses:
     """Test that passwords are never echoed back in tool responses."""
 
     @pytest.mark.asyncio
-    async def test_user_agent_info_masks_password(self):
+    async def test_user_agent_info_masks_password(self, loopback_http_app):
         """user_agent_info tool should mask X-Splunk-Password in response."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         test_password = "my_super_secret_password_12345"  # gitleaks:allow (test data)
         headers = {
@@ -68,14 +68,14 @@ class TestPasswordMaskingInResponses:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_error_responses_dont_contain_password(self):
+    async def test_error_responses_dont_contain_password(self, loopback_http_app):
         """Error responses should never contain passwords."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         test_password = "error_test_password_67890"  # gitleaks:allow (test data)
         headers = {
@@ -113,14 +113,14 @@ class TestPasswordMaskingInResponses:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_token_not_echoed_in_responses(self):
+    async def test_token_not_echoed_in_responses(self, loopback_http_app):
         """Authorization tokens should not be echoed back."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         test_token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test_payload.signature"
         headers = {
@@ -157,14 +157,14 @@ class TestSessionCredentialIsolation:
     """Test that credentials are isolated between sessions."""
 
     @pytest.mark.asyncio
-    async def test_different_sessions_dont_share_credentials(self):
+    async def test_different_sessions_dont_share_credentials(self, loopback_http_app):
         """Different session IDs should have isolated credentials."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Session 1 credentials
         session1_headers = {
@@ -226,18 +226,17 @@ class TestSessionTerminationCleanup:
     """Test that session termination clears cached credentials."""
 
     @pytest.mark.asyncio
-    async def test_session_terminate_clears_cache(self):
+    async def test_session_terminate_clears_cache(self, loopback_http_app):
         """Session termination should clear cached client config."""
         import httpx
 
         from mcp_server_for_splunk.server import (
             HEADER_CLIENT_CONFIG_CACHE,
-            create_root_app,
             get_mcp,
         )
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         session_id = "terminate-test-session-001"
         headers = {
@@ -327,14 +326,14 @@ class TestEnvironmentVariableCredentials:
     """Test credentials from environment variables are handled securely."""
 
     @pytest.mark.asyncio
-    async def test_env_credentials_not_in_health_response(self):
+    async def test_env_credentials_not_in_health_response(self, loopback_http_app):
         """Environment credentials should not appear in health responses."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         try:
             from asgi_lifespan import LifespanManager
@@ -422,14 +421,14 @@ class TestCrossSessionLeakagePrevention:
     """Test prevention of credential leakage between sessions."""
 
     @pytest.mark.asyncio
-    async def test_no_global_credential_contamination(self):
+    async def test_no_global_credential_contamination(self, loopback_http_app):
         """Credentials from one session should not contaminate global state."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Session with specific credentials
         headers_with_creds = {
