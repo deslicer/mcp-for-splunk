@@ -264,8 +264,8 @@ class AuthenticatedFastMCP(FastMCP):
             uvicorn_config.get(key) is not None for key in ("fd", "uds")
         ):
             host = None
-        token = _http_bind.set((self, host))
+        binding_scope = _http_bind.set((self, host))
         try:
             await run(*args, **kwargs)
         finally:
-            _http_bind.reset(token)
+            _http_bind.reset(binding_scope)

@@ -572,7 +572,9 @@ class MockFastMCPContext:
 
     def __init__(self, service=None, is_connected=True):
         self.request_context = Mock()
+        self.request_context.request.state.client_config = None
         self.request_context.lifespan_context = Mock()
+        self.request_context.lifespan_context.client_config = {}
         self.request_context.lifespan_context.service = service or MockSplunkService()
         self.request_context.lifespan_context.is_connected = is_connected
 
