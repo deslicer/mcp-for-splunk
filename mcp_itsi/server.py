@@ -21,7 +21,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from mcp_itsi._version import __version__
-from mcp_itsi.config.inbound_auth import enforce_http_auth_policy, resolve_inbound_auth_verifier
+from mcp_itsi.config.inbound_auth import (
+    AuthenticatedFastMCP,
+    enforce_http_auth_policy,
+    resolve_inbound_auth_verifier,
+)
 from mcp_itsi.config.settings import ITSIServerSettings, load_settings
 from mcp_itsi.core.registration import (
     register_prompts,
@@ -53,7 +57,7 @@ def build_server(
     settings = settings or load_settings()
     _configure_logging(settings.log_level)
 
-    mcp = FastMCP(name=name, version=__version__, auth=_inbound_auth())
+    mcp = AuthenticatedFastMCP(name=name, version=__version__, auth=_inbound_auth())
 
     @mcp.custom_route("/health", methods=["GET"])
     async def health(_request: Request) -> JSONResponse:

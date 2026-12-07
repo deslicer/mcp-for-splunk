@@ -23,6 +23,13 @@ HEADER_PREFIX_SPLUNK = "X-Splunk-"
 HEADER_PREFIX_ITSI = "X-ITSI-"
 
 
+def _normalize_scheme(value: str) -> str:
+    scheme = value.strip().lower()
+    if scheme not in ("http", "https"):
+        raise ValueError("Splunk scheme must be http or https")
+    return scheme
+
+
 @dataclass
 class ITSIRequestConfig:
     """Effective configuration for a single MCP request."""
@@ -43,6 +50,9 @@ class ITSIRequestConfig:
     extra_headers: dict[str, str] = field(default_factory=dict)
     # Validated IP the host policy resolved; connections go here (DNS rebinding).
     connect_address: str | None = None
+
+    def __post_init__(self) -> None:
+        self.splunk_scheme = _normalize_scheme(self.splunk_scheme)
 
     @staticmethod
     def _url_host(host: str) -> str:
@@ -134,6 +144,12 @@ def extract_request_config(
     headers = headers or {}
 
     default_host = settings.default_splunk_host
+    default_scheme = settings.default_splunk_scheme.strip().lower()
+    scheme = _normalize_scheme(_ci_get(headers, "X-Splunk-Scheme") or default_scheme)
+    port = _int_header(_ci_get(headers, "X-Splunk-Port"), settings.default_splunk_port)
+    if scheme == "http" and settings.default_splunk_verify_ssl is not False:
+        raise ValueError("Splunk HTTP requires the operator setting SPLUNK_VERIFY_SSL=false")
+
     header_host = _ci_get(headers, "X-Splunk-Host")
     authority = _ci_get(headers, "X-Splunk-Hostname")
     if authority is not None and not header_host:
@@ -147,15 +163,18 @@ def extract_request_config(
             allowlist=HostAllowlist.parse(settings.splunk_host_allowlist),
         )
         host, connect_address = decision.host, decision.address
-        # Operator credentials only ever go to the operator-configured host.
-        use_defaults = authority is None and same_host(host, default_host)
     else:
         host = default_host
-        use_defaults = True
     if not host:
         raise ValueError(
             "No Splunk host provided. Send X-Splunk-Host or set SPLUNK_HOST in the env."
         )
+    use_defaults = (
+        authority is None
+        and same_host(host, default_host)
+        and port == settings.default_splunk_port
+        and scheme == default_scheme
+    )
     default_username = settings.default_splunk_username if use_defaults else None
     default_password = settings.default_splunk_password if use_defaults else None
     default_token = settings.default_splunk_token if use_defaults else None
@@ -185,8 +204,8 @@ def extract_request_config(
 
     cfg = ITSIRequestConfig(
         splunk_host=host,
-        splunk_port=_int_header(_ci_get(headers, "X-Splunk-Port"), settings.default_splunk_port),
-        splunk_scheme=_ci_get(headers, "X-Splunk-Scheme") or settings.default_splunk_scheme,
+        splunk_port=port,
+        splunk_scheme=scheme,
         splunk_username=_ci_get(headers, "X-Splunk-Username") or default_username,
         splunk_password=_ci_get(headers, "X-Splunk-Password") or default_password,
         splunk_token=splunk_token,
