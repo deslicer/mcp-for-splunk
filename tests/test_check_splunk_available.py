@@ -1,7 +1,7 @@
 """Tests for BaseTool.check_splunk_available header-based config resolution."""
 
 import errno
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastmcp import Context
@@ -112,10 +112,10 @@ class TestCheckSplunkAvailable:
 
     @patch("mcp_server_for_splunk.client.splunk_client.get_splunk_service")
     @patch("mcp_server_for_splunk.core.base.get_http_headers")
-    def test_falls_back_to_lifespan_when_headers_fail(
+    def test_does_not_use_lifespan_when_header_connection_fails(
         self, mock_get_http_headers, mock_get_splunk_service, tool, ctx
     ):
-        """When header connection fails, fall back to lifespan default service."""
+        """A failed request connection does not select the startup service."""
         mock_get_http_headers.return_value = {
             "X-Splunk-Host": "bad.example.com",
             "X-Splunk-Port": "8089",
@@ -129,11 +129,11 @@ class TestCheckSplunkAvailable:
             client_config={},
         )
 
-        is_available, service, error = tool.check_splunk_available(ctx)
+        result = tool.check_splunk_availability(ctx)
 
-        assert is_available is True
-        assert service is lifespan_service
-        assert error == ""
+        assert result.available is False
+        assert result.service is None
+        assert result.error_code == "connection_failed"
 
     @patch("mcp_server_for_splunk.client.splunk_client.get_splunk_service")
     @patch("mcp_server_for_splunk.core.base.get_http_headers")
@@ -159,3 +159,35 @@ class TestCheckSplunkAvailable:
 def test_format_degraded_splunk_message_without_cause():
     assert "degraded mode" in format_degraded_splunk_message()
     assert "Cause:" not in format_degraded_splunk_message()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("from_tool", [True, False], ids=["tool-override", "client-config"])
+async def test_failed_requested_connection_does_not_open_another(tool, ctx, monkeypatch, from_tool):
+    requested_config = {"splunk_host": "requested.example.test"}
+    get_client_config = AsyncMock(return_value={"splunk_host": "session.example.test"})
+    if not from_tool:
+        get_client_config.return_value = requested_config
+    monkeypatch.setattr(tool, "get_client_config_from_context", get_client_config)
+    with (
+        patch(
+            "mcp_server_for_splunk.client.splunk_client.get_splunk_service",
+            side_effect=ConnectionRefusedError("connection refused"),
+        ) as connect,
+        patch.object(tool, "check_splunk_available") as startup,
+        pytest.raises(ConnectionRefusedError),
+    ):
+        await tool.get_splunk_service(ctx, requested_config if from_tool else None)
+
+    connect.assert_called_once_with(requested_config)
+    startup.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_uses_startup_connection_without_a_requested_config(tool, ctx, monkeypatch):
+    monkeypatch.setattr(tool, "get_client_config_from_context", AsyncMock(return_value=None))
+    monkeypatch.setattr(tool, "_resolve_client_config_sync", lambda _ctx: None)
+    startup_service = MagicMock()
+    ctx.request_context.lifespan_context = SplunkContext(startup_service, True)
+
+    assert await tool.get_splunk_service(ctx) is startup_service

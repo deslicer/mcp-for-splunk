@@ -7,7 +7,51 @@ from unittest.mock import Mock, patch
 
 import pytest
 
+from mcp_server_for_splunk.client.splunk_client import get_splunk_config
+from mcp_server_for_splunk.client.splunk_client import get_splunk_service as connect_splunk_service
+from mcp_server_for_splunk.core.splunk_host_policy import SplunkHostNotAllowedError
 from mcp_server_for_splunk.splunk_client import get_splunk_service
+
+_REQUEST_TOKEN = "splunk_" + "token"
+
+
+@pytest.mark.parametrize("client_config", [{}, {"splunk_scheme": "ftp"}])
+def test_splunk_connection_rejects_unsupported_scheme(client_config, monkeypatch):
+    monkeypatch.setenv("SPLUNK_SCHEME", "https" if client_config else "ftp")
+
+    with patch("mcp_server_for_splunk.client.splunk_client.client.connect") as connect:
+        with pytest.raises(ValueError, match="Splunk scheme must be http or https"):
+            connect_splunk_service(client_config)
+        connect.assert_not_called()
+
+
+@pytest.mark.parametrize("scheme, expected", [("http", "http"), (" HTTPS ", "https")])
+def test_splunk_config_accepts_http_schemes(scheme, expected, monkeypatch):
+    monkeypatch.setenv("SPLUNK_SCHEME", expected)
+    monkeypatch.setenv("SPLUNK_VERIFY_SSL", "false")
+    assert get_splunk_config({"splunk_scheme": scheme})["scheme"] == expected
+
+
+def test_splunk_http_requires_operator_opt_out(monkeypatch):
+    monkeypatch.setenv("SPLUNK_VERIFY_SSL", "true")
+    with pytest.raises(ValueError, match="requires the operator setting"):
+        get_splunk_config({"splunk_scheme": "http", "splunk_verify_ssl": False})
+
+
+@pytest.mark.parametrize("override", [{"splunk_port": 8443}, {"splunk_scheme": "http"}])
+def test_operator_credentials_are_scoped_to_the_configured_endpoint(monkeypatch, override):
+    monkeypatch.setenv("SPLUNK_SCHEME", "https")
+    monkeypatch.setenv("SPLUNK_PORT", "8089")
+    monkeypatch.setenv("SPLUNK_VERIFY_SSL", "false")
+    monkeypatch.setenv("SPLUNK_TOKEN", "operator-fixture")
+    monkeypatch.setenv("SPLUNK_SESSION_TOKEN", "operator-session-fixture")
+
+    with pytest.raises(SplunkHostNotAllowedError, match="requires caller-supplied credentials"):
+        get_splunk_config(override)
+
+    config = get_splunk_config({**override, _REQUEST_TOKEN: "request-fixture"})
+    assert config["splunkToken"] == "request-fixture"
+    assert {"username", "password", "token"}.isdisjoint(config)
 
 
 class TestSplunkClientConnection:

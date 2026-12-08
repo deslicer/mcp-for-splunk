@@ -67,11 +67,20 @@ SPLUNK_USERNAME=admin
 SPLUNK_PASSWORD=Chang3d!
 SPLUNK_VERIFY_SSL=false
 
+# Inbound MCP auth (required when MCP_SERVER_HOST=0.0.0.0)
+MCP_SERVER_TOKEN=<openssl rand -hex 32>
+# Or: MCP_AUTH_PROVIDER=your_pkg.module:create_verifier
+
 # MCP Server Configuration
 MCP_SERVER_MODE=docker
 MCP_SERVER_HOST=0.0.0.0
 MCP_SERVER_PORT=8000
 ```
+
+`docker-compose.yml` passes `MCP_SERVER_TOKEN`, `MCP_AUTH_PROVIDER`, and related auth
+variables through from `.env`. Without at least one auth mechanism, the MCP and ITSI
+containers exit at startup when bound to `0.0.0.0`. For local loopback-only dev you may
+set `MCP_AUTH_DISABLED=true` with `MCP_SERVER_HOST=127.0.0.1` instead (see `env.example`).
 
 ### Service Architecture
 

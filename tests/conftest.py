@@ -572,7 +572,9 @@ class MockFastMCPContext:
 
     def __init__(self, service=None, is_connected=True):
         self.request_context = Mock()
+        self.request_context.request.state.client_config = None
         self.request_context.lifespan_context = Mock()
+        self.request_context.lifespan_context.client_config = {}
         self.request_context.lifespan_context.service = service or MockSplunkService()
         self.request_context.lifespan_context.is_connected = is_connected
 
@@ -800,6 +802,18 @@ def setup_test_environment(sample_env_vars):
     """Set up test environment variables"""
     with patch.dict(os.environ, sample_env_vars):
         yield
+
+
+@pytest.fixture
+def loopback_http_app():
+    """Build the real HTTP app with the explicit loopback development opt-out."""
+    from mcp_server_for_splunk.server import create_root_app
+
+    def build(server):
+        with patch.dict(os.environ, {"MCP_AUTH_DISABLED": "true"}):
+            return create_root_app(server, bind_host="127.0.0.1")
+
+    return build
 
 
 @pytest.fixture(autouse=True)

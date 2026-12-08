@@ -332,15 +332,15 @@ class TestHttpSessionHeaders:
     """Verify both X-Session-ID and MCP-Session-ID are honored over HTTP."""
 
     @pytest.mark.asyncio
-    async def test_session_header_x_session_id(self):
+    async def test_session_header_x_session_id(self, loopback_http_app):
         import json
 
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         headers = {
             "accept": "application/json, text/event-stream",
@@ -387,15 +387,15 @@ class TestHttpSessionHeaders:
             # For our purposes, 200 indicates JSON-response mode (e.g., tests).
 
     @pytest.mark.asyncio
-    async def test_session_header_mcp_session_id(self):
+    async def test_session_header_mcp_session_id(self, loopback_http_app):
         import json
 
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         headers = {
             "accept": "application/json, text/event-stream",

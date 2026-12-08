@@ -207,7 +207,9 @@ Current configuration is suitable for **local development only**:
 
 ```yaml
 environment:
+  # Without MCP auth, a 0.0.0.0 bind refuses to start unless both are set.
   - MCP_AUTH_DISABLED=true
+  - MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true
   - DANGEROUSLY_OMIT_AUTH=true
 ```
 
@@ -216,7 +218,7 @@ environment:
 For production, you should:
 
 1. **Use Traefik** (port 8003) instead of direct access
-2. **Enable authentication**
+2. **Enable authentication** with `MCP_SERVER_TOKEN` or `MCP_AUTH_PROVIDER` (see [Authentication](../guides/authentication.md))
 3. **Use HTTPS** with valid certificates
 4. **Remove direct port exposure** (comment out port 8004)
 5. **Configure firewall rules**

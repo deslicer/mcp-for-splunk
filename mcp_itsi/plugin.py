@@ -20,18 +20,23 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from mcp_itsi.config.settings import load_settings
 from mcp_itsi.core.registration import register_prompts, register_resources, register_tools
 from mcp_itsi.prompts import all_prompts
 from mcp_itsi.resources import all_resources
-from mcp_itsi.tools import all_tools
+from mcp_itsi.tools import enabled_tools
 
 logger = logging.getLogger(__name__)
 
 
 def setup(mcp: Any, root_app: Any | None = None) -> None:
-    """Register ITSI capabilities on a parent FastMCP server."""
-    logger.info("Loading ITSI plugin into parent MCP server")
-    register_tools(mcp, all_tools())
+    """Register ITSI capabilities on a parent FastMCP server.
+
+    Mutating tools are registered only when ``MCP_ITSI_ENABLE_WRITES=true``.
+    """
+    enable_writes = load_settings().enable_writes
+    logger.info("Loading ITSI plugin into parent MCP server (writes=%s)", enable_writes)
+    register_tools(mcp, enabled_tools(enable_writes=enable_writes))
     register_resources(mcp, all_resources())
     register_prompts(mcp, all_prompts())
     logger.info("ITSI plugin loaded")

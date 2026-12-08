@@ -15,9 +15,19 @@ logger = logging.getLogger(__name__)
 
 
 def _bool(value: str | None, default: bool) -> bool:
-    if value is None:
+    if value is None or not value.strip():
         return default
     return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+
+
+def _optional_bool(value: str | None) -> bool | None:
+    """True/False for an explicit setting, None when unset or unparseable."""
+    text = (value or "").strip().lower()
+    if text in {"1", "true", "yes", "y", "on"}:
+        return True
+    if text in {"0", "false", "no", "n", "off"}:
+        return False
+    return None
 
 
 def _int(value: str | None, default: int) -> int:
@@ -54,7 +64,12 @@ class ITSIServerSettings:
     default_splunk_password: str | None = None
     default_splunk_token: str | None = None
     default_splunk_session_token: str | None = None
-    default_splunk_verify_ssl: bool = True
+    # None = unset (verify, header may opt out); True = pinned on; False = lab opt-out.
+    default_splunk_verify_ssl: bool | None = None
+    splunk_host_allowlist: str | None = None
+
+    # Mutating tools (create/update/delete/ack/close) are opt-in.
+    enable_writes: bool = False
 
     default_itsi_app: str = "SA-ITOA"
     default_itsi_user_ns: str = "nobody"
@@ -92,7 +107,9 @@ def load_settings() -> ITSIServerSettings:
         default_splunk_session_token=os.getenv("SPLUNK_SESSION_TOKEN")
         or os.getenv("MCP_SPLUNK_SESSION_TOKEN")
         or None,
-        default_splunk_verify_ssl=_bool(os.getenv("SPLUNK_VERIFY_SSL"), True),
+        default_splunk_verify_ssl=_optional_bool(os.getenv("SPLUNK_VERIFY_SSL")),
+        splunk_host_allowlist=os.getenv("SPLUNK_HOST_ALLOWLIST") or None,
+        enable_writes=_bool(os.getenv("MCP_ITSI_ENABLE_WRITES"), False),
         default_itsi_app=os.getenv("ITSI_APP", "SA-ITOA"),
         default_itsi_user_ns=os.getenv("ITSI_USER_NS", "nobody"),
         default_itsi_version=os.getenv("ITSI_API_VERSION", "vLatest"),
