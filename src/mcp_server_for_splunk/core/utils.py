@@ -64,6 +64,11 @@ def extract_client_config_from_headers(headers: dict) -> dict | None:
         _hdr_session: _splunk_session_t,
     }
 
+    # Presence matters: even an empty logical authority must fail validation.
+    headers = {key.lower(): value for key, value in headers.items()}
+    if "x-splunk-hostname" in headers:
+        client_config["splunk_hostname"] = headers["x-splunk-hostname"]
+
     for header_name, config_key in header_mapping.items():
         header_value = headers.get(header_name) or headers.get(header_name.lower())
         if header_value:
