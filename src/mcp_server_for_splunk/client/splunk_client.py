@@ -14,6 +14,7 @@ from typing import Any
 from dotenv import load_dotenv
 from splunklib import binding, client
 
+from mcp_server_for_splunk.client.endpoint_url import SplunkEndpointUrl
 from mcp_server_for_splunk.client.pinned_handler import pinned_handler
 from mcp_server_for_splunk.core.splunk_errors import safe_error_message
 from mcp_server_for_splunk.core.splunk_host_policy import (
@@ -97,6 +98,10 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     if requested_host not in (None, ""):
         decision = enforce_splunk_host_policy(requested_host)
         host, pinned_address = decision.host, decision.address
+
+    # Build the URL before copying operator credentials. A scheme, host, or port
+    # that parses to a different origin never receives them.
+    SplunkEndpointUrl(scheme, host, port)
 
     config: dict[str, Any] = {
         "host": host,

@@ -7,10 +7,12 @@ import pytest
 
 from mcp_itsi.client.http_client import ITSIClient
 from mcp_itsi.config import host_policy as itsi_policy
+from mcp_itsi.config.endpoint_url import SplunkEndpointUrl as ItsiEndpointUrl
 from mcp_itsi.config.headers import extract_request_config
 from mcp_itsi.config.settings import ITSIServerSettings
 from mcp_server_for_splunk.client import pinned_handler as pinned_mod
 from mcp_server_for_splunk.client import splunk_client
+from mcp_server_for_splunk.client.endpoint_url import SplunkEndpointUrl
 from mcp_server_for_splunk.client.splunk_client import PINNED_ADDRESS_KEY, get_splunk_config
 from mcp_server_for_splunk.core import splunk_host_policy as core_policy
 from mcp_server_for_splunk.core.base import BaseTool
@@ -217,3 +219,55 @@ async def test_itsi_client_pins_ip_with_hostname_sni(resolve_public):
     assert seen["base"].startswith(f"https://{PUBLIC_V4}:8089")
     assert seen["host"] == "acme.splunkcloud.com:8089"
     assert seen["ext"] == {"sni_hostname": "acme.splunkcloud.com"}
+
+
+_SMUGGLED_SCHEME = "http://x:80/p#"
+_OPERATOR_TOKEN = "operator-fixture-secret"
+
+
+def test_smuggled_scheme_opens_no_socket_and_omits_operator_credential():
+    env = {
+        "SPLUNK_HOST": "splunk.example.com",
+        "SPLUNK_SCHEME": "https",
+        "SPLUNK_TOKEN": _OPERATOR_TOKEN,
+        "SPLUNK_USERNAME": "operator",
+        "SPLUNK_PASSWORD": "operator-password-fixture",
+        "SPLUNK_VERIFY_SSL": "true",
+    }
+    with patch.dict("os.environ", env, clear=True):
+        with patch("socket.socket") as opened, patch("socket.create_connection") as dialed:
+            with patch("mcp_server_for_splunk.client.splunk_client.client.connect") as connect:
+                with pytest.raises(ValueError, match="http or https") as raised:
+                    splunk_client.get_splunk_service(
+                        {"splunk_scheme": _SMUGGLED_SCHEME, _TOKEN_KEY: "caller-fixture"}
+                    )
+    opened.assert_not_called()
+    dialed.assert_not_called()
+    connect.assert_not_called()
+    assert _OPERATOR_TOKEN not in str(raised.value)
+    assert "operator-password-fixture" not in str(raised.value)
+    assert _OPERATOR_TOKEN not in str(connect.call_args_list)
+
+
+def test_itsi_smuggled_scheme_does_not_keep_operator_credentials():
+    settings = _itsi_settings(
+        default_splunk_token=_OPERATOR_TOKEN,
+        default_splunk_session_token="operator-session-fixture",
+    )
+    with patch("socket.socket") as opened, patch("socket.create_connection") as dialed:
+        with pytest.raises(ValueError, match="http or https") as raised:
+            extract_request_config(
+                {"X-Splunk-Scheme": _SMUGGLED_SCHEME, "X-Splunk-Token": "caller-fixture"},
+                settings,
+            )
+    opened.assert_not_called()
+    dialed.assert_not_called()
+    assert _OPERATOR_TOKEN not in str(raised.value)
+    assert "server-secret" not in str(raised.value)
+
+
+def test_endpoint_url_refuses_a_host_that_parses_to_another_origin():
+    for build in (SplunkEndpointUrl, ItsiEndpointUrl):
+        with pytest.raises(ValueError, match="does not match"):
+            build("https", "user@splunk.example.com", 443)
+        assert build("https", "2001:db8::5", 443).value == "https://[2001:db8::5]:443"

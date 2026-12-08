@@ -13,6 +13,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from mcp_itsi.config.endpoint_url import SplunkEndpointUrl
 from mcp_itsi.config.host_policy import HostAllowlist, evaluate_host, same_host
 from mcp_itsi.config.settings import ITSIServerSettings
 from mcp_itsi.config.tls_policy import TLSVerificationPolicy
@@ -60,14 +61,16 @@ class ITSIRequestConfig:
 
     @property
     def base_url(self) -> str:
-        return f"{self.splunk_scheme}://{self._url_host(self.splunk_host)}:{self.splunk_port}"
+        return SplunkEndpointUrl(self.splunk_scheme, self.splunk_host, self.splunk_port).value
 
     @property
     def connect_base_url(self) -> str:
         """Base URL to dial: the pinned address when set, else :attr:`base_url`."""
         if not self.connect_address:
             return self.base_url
-        return f"{self.splunk_scheme}://{self._url_host(self.connect_address)}:{self.splunk_port}"
+        return SplunkEndpointUrl(
+            self.splunk_scheme, self.connect_address, self.splunk_port
+        ).value
 
     @property
     def host_header(self) -> str:
@@ -165,6 +168,8 @@ def extract_request_config(
         raise ValueError(
             "No Splunk host provided. Send X-Splunk-Host or set SPLUNK_HOST in the env."
         )
+    # Build the URL before copying operator credentials onto this request.
+    SplunkEndpointUrl(scheme, host, port)
     use_defaults = (
         same_host(host, default_host)
         and port == settings.default_splunk_port
