@@ -205,6 +205,7 @@ class GetConfigurations(BaseTool):
                                     token=getattr(service, "token", None),
                                     owner=fb_owner,
                                     app=fb_app,
+                                    handler=service.http.handler,
                                 )
                                 stanza_obj = fb_service.confs[normalized_conf][normalized_stanza]
                                 result = {
@@ -272,6 +273,7 @@ class GetConfigurations(BaseTool):
                                     token=getattr(service, "token", None),
                                     owner=fb_owner,
                                     app=fb_app,
+                                    handler=service.http.handler,
                                 )
                                 confs = fb_service.confs[normalized_conf]
                                 for stanza_obj in confs:

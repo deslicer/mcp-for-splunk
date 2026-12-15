@@ -53,11 +53,11 @@ def test_load_settings_returns_defaults(monkeypatch):
     assert s.transport == "http"
     assert s.default_itsi_app == "SA-ITOA"
     assert s.default_itsi_user_ns == "nobody"
-    assert s.default_splunk_verify_ssl is True
+    assert s.default_splunk_verify_ssl is None  # unset: verify unless a header opts out
 
 
 def test_extract_request_config_uses_headers():
-    settings = ITSIServerSettings()
+    settings = ITSIServerSettings(default_splunk_host="so1")
     headers = {
         "X-Splunk-Host": "so1",
         "X-Splunk-Port": "8089",
@@ -82,6 +82,57 @@ def test_extract_request_config_token_auth():
     cfg = extract_request_config({"X-Splunk-Token": "abc"}, settings)
     assert cfg.splunk_token == "abc"
     assert cfg.has_credentials() is True
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Splunk-Scheme": "ftp"}])
+def test_extract_request_config_rejects_unsupported_scheme(headers):
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com",
+        default_splunk_scheme="https" if headers else "ftp",
+    )
+
+    with pytest.raises(ValueError, match="Splunk scheme must be http or https"):
+        extract_request_config({**headers, "X-Splunk-Token": "abc"}, settings)
+
+
+@pytest.mark.parametrize("scheme, expected", [("http", "http"), (" HTTPS ", "https")])
+def test_extract_request_config_accepts_http_schemes(scheme, expected):
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com", default_splunk_verify_ssl=False
+    )
+    config = extract_request_config(
+        {"X-Splunk-Scheme": scheme, "X-Splunk-Token": "abc"},
+        settings,
+    )
+
+    assert config.base_url == f"{expected}://splunk.example.com:8089"
+
+
+def test_extract_request_config_http_requires_operator_opt_out():
+    settings = ITSIServerSettings(default_splunk_host="splunk.example.com")
+    with pytest.raises(ValueError, match="requires the operator setting"):
+        extract_request_config({"X-Splunk-Scheme": "http", "X-Splunk-Verify-SSL": "false"}, settings)
+
+
+@pytest.mark.parametrize("override", [{"X-Splunk-Port": "8443"}, {"X-Splunk-Scheme": "http"}])
+def test_extract_request_config_keeps_operator_credentials_on_configured_endpoint(override):
+    settings = ITSIServerSettings(
+        default_splunk_host="splunk.example.com",
+        default_splunk_username="operator",
+        default_splunk_password="operator-password-fixture",
+        default_splunk_token="operator-fixture",
+        default_splunk_session_token="operator-session-fixture",
+        default_splunk_verify_ssl=False,
+    )
+
+    with pytest.raises(ValueError, match="No Splunk credentials provided"):
+        extract_request_config(override, settings)
+
+    config = extract_request_config({**override, "X-Splunk-Token": "request-fixture"}, settings)
+    assert config.splunk_token == "request-fixture"
+    assert config.splunk_username is None
+    assert config.splunk_password is None
+    assert config.splunk_session_token is None
 
 
 def test_extract_request_config_auth_token_header_alias():
@@ -296,7 +347,7 @@ async def test_itsi_client_maps_500_to_error():
 
 @pytest.mark.asyncio
 async def test_build_server_registers_everything():
-    mcp, _ = build_server()
+    mcp, _ = build_server(settings=ITSIServerSettings(enable_writes=True))
     tools = await mcp.list_tools()
     resources = await mcp.list_resources()
     prompts = await mcp.list_prompts()
@@ -358,8 +409,9 @@ def test_mcp_splunk_plugin_entry_point_resolves():
 
 
 @pytest.mark.asyncio
-async def test_plugin_setup_registers_on_existing_mcp():
+async def test_plugin_setup_registers_on_existing_mcp(monkeypatch):
     """plugin.setup must register tools/resources/prompts on a host MCP."""
+    monkeypatch.setenv("MCP_ITSI_ENABLE_WRITES", "true")
     from fastmcp import FastMCP
 
     from mcp_itsi.plugin import setup

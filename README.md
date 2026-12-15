@@ -88,7 +88,10 @@ Copy [`env.example`](env.example) to `.env`. The main variables:
 | `MCP_STATELESS_HTTP`, `MCP_JSON_RESPONSE` | Stateless HTTP and JSON responses for wider client compatibility | `true` in `env.example` |
 | `MCP_DEFAULT_TOOLSETS` | Toolsets for clients that send no `X-MCP-Toolsets` header (`splunk`, `splunk,itsi`, `all`) | `splunk` |
 | `MCP_SEARCH_WAIT_SECONDS` | How long `run_splunk_search` / `run_oneshot_search` wait before returning | `15` |
-| `MCP_AUTH_DISABLED`, `MCP_AUTH_PROVIDER` | Inbound MCP authentication | |
+| `MCP_SERVER_TOKEN`, `MCP_AUTH_PROVIDER` | Inbound MCP authentication. HTTP refuses to start without one (see [Authentication](docs/guides/authentication.md)) | |
+| `MCP_AUTH_DISABLED`, `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY` | Dev-only opt-out: loopback bind, or both set for a private network | `false` |
+| `SPLUNK_HOST_ALLOWLIST` | Optional, enterprise/on-prem only: private Splunk hosts callers may target via `X-Splunk-Host` (hostnames, `*.suffix`, CIDRs). Public hosts never need it | empty (public hosts only) |
+| `MCP_ITSI_ENABLE_WRITES` | Register ITSI create/update/delete/ack/close tools | `false` |
 | `MCP_LOG_LEVEL` | Log level | `INFO` |
 
 For stdio clients, you can also pass `MCP_SPLUNK_HOST`, `MCP_SPLUNK_PORT`, `MCP_SPLUNK_USERNAME`, `MCP_SPLUNK_PASSWORD`, `MCP_SPLUNK_TOKEN`, `MCP_SPLUNK_SCHEME` and `MCP_SPLUNK_VERIFY_SSL` in the client's `env` block.

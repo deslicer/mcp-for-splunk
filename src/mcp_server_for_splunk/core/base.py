@@ -19,6 +19,7 @@ from mcp_server_for_splunk.core.splunk_errors import (
     classify_splunk_error,
     safe_error_message,
 )
+from mcp_server_for_splunk.core.splunk_host_policy import SplunkHostNotAllowedError
 from mcp_server_for_splunk.core.utils import extract_client_config_from_headers
 
 logger = logging.getLogger(__name__)
@@ -141,7 +142,7 @@ class BaseTool(ABC):
         self, ctx: Context, tool_level_config: dict[str, Any] | None = None
     ) -> client.Service:
         """
-        Get Splunk service connection using client config or fallback to server default.
+        Get a Splunk connection for the selected configuration.
 
         Priority order:
         1. Tool-level configuration (passed as parameter)
@@ -158,28 +159,16 @@ class BaseTool(ABC):
         Raises:
             Exception: If no connection available and client config doesn't work
         """
-        # Priority 1: Tool-level configuration
         if tool_level_config:
-            try:
-                from mcp_server_for_splunk.client.splunk_client import get_splunk_service
+            self.logger.info("Using tool-level Splunk configuration")
+            return splunk_client.get_splunk_service(tool_level_config)
 
-                self.logger.info("Using tool-level Splunk configuration")
-                return get_splunk_service(tool_level_config)
-            except Exception as e:
-                self.logger.warning(f"Failed to connect with tool-level config: {e}")
-
-        # Priority 2: MCP client configuration
         client_config = await self.get_client_config_from_context(ctx)
         if client_config:
-            try:
-                from mcp_server_for_splunk.client.splunk_client import get_splunk_service
+            self.logger.info("Using MCP client configuration")
+            return splunk_client.get_splunk_service(client_config)
 
-                self.logger.info("Using MCP client configuration")
-                return get_splunk_service(client_config)
-            except Exception as e:
-                self.logger.warning(f"Failed to connect with MCP client config: {e}")
-
-        # Priority 3: Server default connection
+        # A startup connection is only a default when no requested config was selected.
         is_available, service, error = self.check_splunk_available(ctx)
 
         if not is_available:
@@ -265,17 +254,22 @@ class BaseTool(ABC):
         """Preserve the connection failure code before reducing its cause to prose."""
         splunk_ctx = self._get_splunk_context(ctx)
 
-        connect_error: Exception | None = None
         client_config = self._resolve_client_config_sync(ctx)
         if client_config:
             try:
                 service = splunk_client.get_splunk_service(client_config)
                 return SplunkAvailability(True, service)
+            except SplunkHostNotAllowedError as e:
+                return SplunkAvailability(False, error=str(e), error_code="host_not_allowed")
             except Exception as e:
-                connect_error = e
                 logger.warning(
                     "Client-config Splunk connection failed in availability check: %s",
                     safe_error_message(e),
+                )
+                return SplunkAvailability(
+                    False,
+                    error=splunk_client.format_degraded_splunk_message(e),
+                    error_code=classify_splunk_error(e, default="connection_failed"),
                 )
 
         # Fallback: use server default service established at startup
@@ -296,11 +290,8 @@ class BaseTool(ABC):
         if not is_connected or not service:
             return SplunkAvailability(
                 False,
-                error=splunk_client.format_degraded_splunk_message(connect_error),
-                error_code=classify_splunk_error(
-                    connect_error,
-                    default="connection_failed" if connect_error else "splunk_unavailable",
-                ),
+                error=splunk_client.format_degraded_splunk_message(),
+                error_code="splunk_unavailable",
             )
 
         return SplunkAvailability(True, service)

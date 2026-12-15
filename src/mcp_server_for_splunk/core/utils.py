@@ -18,6 +18,9 @@ try:
 except ImportError:
     _SECURITY_AVAILABLE = False
 
+_TRUE_VALUES = frozenset({"1", "true", "yes", "y", "on"})
+_FALSE_VALUES = frozenset({"0", "false", "no", "n", "off"})
+
 
 def extract_client_config_from_headers(headers: dict) -> dict | None:
     """
@@ -71,7 +74,11 @@ def extract_client_config_from_headers(headers: dict) -> dict | None:
                     logger.warning("Invalid non-numeric Splunk port header ignored")
                     continue
             elif config_key == "splunk_verify_ssl":
-                client_config[config_key] = header_value.lower() == "true"
+                text = header_value.strip().lower()
+                if text in _FALSE_VALUES:
+                    client_config[config_key] = False
+                elif text in _TRUE_VALUES:
+                    client_config[config_key] = True
             else:
                 client_config[config_key] = header_value
 
@@ -96,6 +103,26 @@ def extract_client_config_from_headers(headers: dict) -> dict | None:
             client_config[_splunk_t] = splunk_from_auth_header
 
     return client_config if client_config else None
+
+
+def explicit_verify_flag(value: Any) -> bool | None:
+    """Return True/False for an explicit TLS-verify setting, None when unset or unparseable."""
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if text in _FALSE_VALUES:
+        return False
+    if text in _TRUE_VALUES:
+        return True
+    return None
+
+
+def parse_verify_flag(value: Any, default: bool = True) -> bool:
+    """Parse a TLS-verify flag; anything not explicitly false keeps ``default``."""
+    explicit = explicit_verify_flag(value)
+    return default if explicit is None else explicit
 
 
 def _decode_utf8_base64_header(value: str, _header_name: str) -> str | None:

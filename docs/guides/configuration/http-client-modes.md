@@ -72,20 +72,29 @@ require sticky sessions. Send Splunk headers on every request; omit session ids.
 ```bash
 export MCP_STATELESS_HTTP=true
 export MCP_JSON_RESPONSE=true
-export MCP_AUTH_DISABLED=true   # only for local/dev without MCP auth
+export MCP_SERVER_TOKEN="$(openssl rand -hex 32)"   # clients send Authorization: Bearer <token>
+# Local dev without MCP auth instead: MCP_AUTH_DISABLED=true with MCP_SERVER_HOST=127.0.0.1
 ```
+
+HTTP refuses to start without `MCP_SERVER_TOKEN` or `MCP_AUTH_PROVIDER`. See
+[Authentication](../authentication.md).
 
 Endpoint: `http://localhost:8003/mcp` (or your Traefik URL).
 
 ### Client headers (bearer token)
 
 ```http
+Authorization: Bearer <MCP_SERVER_TOKEN>
 X-Splunk-Host: splunk.example.com
 X-Splunk-Port: 8089
 X-Splunk-Scheme: https
 X-Splunk-Verify-SSL: true
 X-Splunk-Token: <splunk-access-token>
 ```
+
+`X-Splunk-Host` may be any public host, or the server's `SPLUNK_HOST`. Private
+or internal hosts need an operator `SPLUNK_HOST_ALLOWLIST` entry. A host other
+than `SPLUNK_HOST` must come with its own Splunk credentials.
 
 Do **not** send `X-Session-ID` or `MCP-Session-ID` unless you want session-scoped
 caching. Password-only callers without a session id are not identity-cached;

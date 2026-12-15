@@ -253,7 +253,7 @@ def mcp_server_for_search(search, monkeypatch, extra_tools=()):
 @pytest.mark.parametrize(
     "stage,started", [("pre_execution", False), ("job_creation", None), ("result_retrieval", True)]
 )
-def test_search_error_over_production_http_app(search, monkeypatch, stage, started):
+def test_search_error_over_production_http_app(search, monkeypatch, stage, started, loopback_http_app):
     if stage == "pre_execution":
         fail_availability(search, monkeypatch, certificate_failure())
     elif stage == "job_creation":
@@ -268,7 +268,7 @@ def test_search_error_over_production_http_app(search, monkeypatch, stage, start
     monkeypatch.setattr(production_server, "load_plugins", lambda *args: None)
     protocol = "2026-07-28"
     with TestClient(
-        production_server.create_root_app(server), base_url="http://localhost"
+        loopback_http_app(server), base_url="http://localhost"
     ) as client:
         response = client.post(
             "/mcp",
