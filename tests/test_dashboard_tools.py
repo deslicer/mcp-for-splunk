@@ -570,3 +570,38 @@ class TestDashboardWebUrls:
         assert result["web_url"] == "https://splunk.example.com/en-US/app/search/security_overview"
         assert ":8000" not in result["web_url"]
         assert ":8089" not in result["web_url"]
+
+    async def test_private_studio_wrapper_with_null_permissions(self):
+        definition = {"title": "Denied traffic", "dataSources": {"ds": {"type": "ds.search"}}}
+        service = Mock(host="splunk.example.com", scheme="https", port=8089)
+        response = Mock()
+        response.body.read.return_value = json.dumps(
+            {
+                "entry": [
+                    {
+                        "content": {
+                            "eai:data": '<dashboard version="2"><description>Private demo</description><definition><![CDATA['
+                            + json.dumps(definition)
+                            + "]]></definition></dashboard>"
+                        },
+                        "acl": {
+                            "app": "search",
+                            "owner": "admin",
+                            "sharing": "user",
+                            "perms": None,
+                        },
+                    }
+                ]
+            }
+        ).encode()
+        service.get.return_value = response
+        tool = GetDashboardDefinition("get_dashboard_definition", "get dashboard")
+        ctx = Mock(info=AsyncMock(), error=AsyncMock())
+        tool.check_splunk_available = Mock(return_value=(True, service, None))
+        tool.get_client_config_from_context = AsyncMock(return_value={})
+        result = await tool.execute(ctx, name="private_demo", owner="admin")
+        assert result["status"] == "success"
+        assert result["definition"] == definition
+        assert result["description"] == "Private demo"
+        assert result["sharing"] == "user"
+        assert result["permissions"] == {"read": [], "write": []}

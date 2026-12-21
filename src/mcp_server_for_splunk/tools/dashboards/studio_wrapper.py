@@ -4,6 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
+from xml.etree import ElementTree
 
 ThemeParam = Literal["light", "dark", "auto"]
 ResolvedTheme = Literal["light", "dark"]
@@ -110,6 +111,27 @@ class StudioDashboardWrapper:
     @staticmethod
     def is_prewrapped(definition: str) -> bool:
         return "<definition>" in definition or "<dashboard" in definition
+
+    @staticmethod
+    def unpack(definition: str) -> tuple[dict[str, Any], dict[str, str]]:
+        """Read Studio's XML wrapper without accepting XML document type declarations."""
+        if "<!DOCTYPE" in definition or "<!ENTITY" in definition:
+            raise ValueError("Dashboard definition must not contain XML entity declarations")
+        # Splunk emits a small XML wrapper with CDATA JSON; rejecting DTDs
+        # above prevents expansion of declared entities, including external ones.
+        root = ElementTree.fromstring(definition)  # noqa: S314
+        node = root.find("definition")
+        if node is None or not node.text:
+            raise ValueError("Studio dashboard XML has no JSON definition")
+        parsed = json.loads(node.text)
+        if not isinstance(parsed, dict):
+            raise ValueError("Studio dashboard definition must be a JSON object")
+        metadata = {
+            key: value
+            for key in ("label", "description")
+            if (value := root.findtext(key)) is not None
+        }
+        return parsed, metadata
 
     @classmethod
     def wrap(
@@ -221,6 +243,8 @@ class DashboardDefinitionPreparer:
                 description=description,
                 theme=resolved_theme,
             )
+            parsed, _ = StudioDashboardWrapper.unpack(eai_data)
+            cls._validate_panel_geometry(parsed)
         except Exception as wrap_err:  # pylint: disable=broad-except
             return f"Invalid Studio definition: {wrap_err}"
 
@@ -235,6 +259,39 @@ class DashboardDefinitionPreparer:
             resolved_theme=resolved_theme,
             definition_size_bytes=len(eai_data.encode("utf-8")),
         )
+
+    @staticmethod
+    def _validate_panel_geometry(definition: dict[str, Any]) -> None:
+        """Reject column-count geometry on actual data panels before writing to Splunk."""
+        layout = definition.get("layout") or {}
+        visualizations = definition.get("visualizations") or {}
+        if not isinstance(layout, dict) or not isinstance(visualizations, dict):
+            return
+        layouts = layout.get("layoutDefinitions") or {"default": layout}
+        if not isinstance(layouts, dict):
+            return
+        for layout_id, canvas in layouts.items():
+            if not isinstance(canvas, dict) or canvas.get("type") not in ("grid", "absolute"):
+                continue
+            for block in canvas.get("structure") or []:
+                if not isinstance(block, dict):
+                    continue
+                panel = visualizations.get(block.get("item"))
+                position = block.get("position")
+                if (
+                    not isinstance(panel, dict)
+                    or not panel.get("dataSources")
+                    or not isinstance(position, dict)
+                ):
+                    continue
+                if any(
+                    isinstance(position.get(dimension), (int, float)) and position[dimension] < 24
+                    for dimension in ("w", "h")
+                ):
+                    raise ValueError(
+                        f"Data panel '{block.get('item')}' in layout '{layout_id}' has an undersized position. "
+                        "Use pixel dimensions, not column/row counts (for example w=300, h=250)."
+                    )
 
     @classmethod
     def _prepare_auto(

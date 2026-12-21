@@ -10,6 +10,7 @@ from fastmcp import Context
 from mcp_server_for_splunk.core.base import BaseTool, ToolMetadata
 from mcp_server_for_splunk.core.splunk_web_urls import web_links_from_service
 from mcp_server_for_splunk.core.utils import log_tool_execution
+from mcp_server_for_splunk.tools.dashboards.studio_wrapper import StudioDashboardWrapper
 
 
 class GetDashboardDefinition(BaseTool):
@@ -96,8 +97,10 @@ class GetDashboardDefinition(BaseTool):
                 return self.format_error_response(error_msg)
 
             entry = entries[0]
-            content = entry.get("content", {})
-            acl = entry.get("acl", {})
+            content = entry.get("content") or {}
+            acl = entry.get("acl") or {}
+            perms = acl.get("perms") or {}
+            wrapper_metadata: dict[str, str] = {}
 
             # Get dashboard definition from eai:data
             eai_data = content.get("eai:data", "")
@@ -112,7 +115,7 @@ class GetDashboardDefinition(BaseTool):
                 # Check for hybrid format: <definition> tag (Dashboard Studio specific)
                 if "<definition>" in eai_data:
                     dashboard_type = "studio"
-                    definition = eai_data  # Keep as XML string (hybrid format)
+                    definition, wrapper_metadata = StudioDashboardWrapper.unpack(eai_data)
                 else:
                     # Try to parse as pure JSON (Dashboard Studio format)
                     try:
@@ -133,18 +136,19 @@ class GetDashboardDefinition(BaseTool):
             return self.format_success_response(
                 {
                     "name": name,
-                    "label": content.get("label", name),
+                    "label": content.get("label") or wrapper_metadata.get("label") or name,
                     "type": dashboard_type,
                     "app": dashboard_app,
                     "owner": acl.get("owner", ""),
                     "sharing": acl.get("sharing", ""),
-                    "description": content.get("description", ""),
+                    "description": content.get("description")
+                    or wrapper_metadata.get("description", ""),
                     "updated": content.get("updated", ""),
                     "version": content.get("version", ""),
                     "definition": definition,
                     "permissions": {
-                        "read": acl.get("perms", {}).get("read", []),
-                        "write": acl.get("perms", {}).get("write", []),
+                        "read": perms.get("read") or [],
+                        "write": perms.get("write") or [],
                     },
                     "web_url": web_url,
                     "id": entry.get("id", ""),

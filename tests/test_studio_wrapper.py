@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from mcp_server_for_splunk.tools.dashboards.studio_wrapper import (
     DashboardDefinitionPreparer,
     StudioDashboardWrapper,
@@ -54,6 +56,51 @@ class TestStudioDashboardWrapper:
 
 
 class TestDashboardDefinitionPreparer:
+    def test_rejects_column_unit_data_panel_in_grid_or_absolute_layout(self):
+        for layout_type in ("grid", "absolute"):
+            dashboard = {
+                "visualizations": {
+                    "viz": {"type": "splunk.singlevalue", "dataSources": {"primary": "ds"}}
+                },
+                "layout": {
+                    "layoutDefinitions": {
+                        "layout_1": {
+                            "type": layout_type,
+                            "structure": [
+                                {
+                                    "item": "viz",
+                                    "type": "block",
+                                    "position": {"x": 0, "y": 0, "w": 4, "h": 2},
+                                }
+                            ],
+                        }
+                    }
+                },
+            }
+            result = DashboardDefinitionPreparer.prepare(
+                dashboard, dashboard_type="studio", label=None, description=None, theme="auto"
+            )
+            assert isinstance(result, str)
+            assert "pixel dimensions" in result
+            dashboard["layout"]["layoutDefinitions"]["layout_1"]["structure"][0]["position"].update(
+                w=300, h=250
+            )
+            result = DashboardDefinitionPreparer.prepare(
+                dashboard, dashboard_type="studio", label=None, description=None, theme="auto"
+            )
+            assert not isinstance(result, str)
+
+    def test_unpacks_split_cdata_and_rejects_doctype(self):
+        definition = {"title": "Literal ]]> text"}
+        wrapped = StudioDashboardWrapper.wrap(
+            definition, label=None, description=None, theme="dark"
+        )
+        assert StudioDashboardWrapper.unpack(wrapped)[0] == definition
+        with pytest.raises(ValueError, match="entity declarations"):
+            StudioDashboardWrapper.unpack(
+                '<!DOCTYPE dashboard [<!ENTITY x "bad">]><dashboard><definition>&x;</definition></dashboard>'
+            )
+
     def test_prepare_auto_detects_json_string(self):
         prepared = DashboardDefinitionPreparer.prepare(
             json.dumps({"title": "Auto", "dataSources": {}, "visualizations": {}}),
