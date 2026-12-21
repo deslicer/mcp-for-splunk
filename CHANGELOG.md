@@ -31,6 +31,15 @@
 * Pass explicit PyPI secrets to release reusable workflows (no `secrets: inherit`)
 * Harden Cursor CLI install steps (download + shebang check instead of `curl | bash`)
 
+## [0.7.5](https://github.com/deslicer/mcp-for-splunk/compare/v0.7.4...v0.7.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **dashboards:** harden Studio XML parsing ([a5a2458](https://github.com/deslicer/mcp-for-splunk/commit/a5a24581c3bd5c3da66fc878ce60b8e7de048963))
+* **dashboards:** parse Studio wrappers and reject undersized panels ([053791f](https://github.com/deslicer/mcp-for-splunk/commit/053791f4399d81fca26fcbaf974475264eac1b90))
+* **dashboards:** parse Studio wrappers and reject undersized panels ([1da1304](https://github.com/deslicer/mcp-for-splunk/commit/1da130457db23a0891f11ec27daa2c628ed07aea))
+
 ## [0.7.4](https://github.com/deslicer/mcp-for-splunk/compare/v0.7.3...v0.7.4) (2026-12-01)
 
 
