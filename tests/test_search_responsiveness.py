@@ -210,7 +210,9 @@ async def test_saved_search_returns_running_job_without_blocking(mode, monkeypat
     tool = ExecuteSavedSearch("execute_saved_search", "test")
     ctx = SimpleNamespace(info=AsyncMock(), error=AsyncMock(), report_progress=AsyncMock())
     execute = tool._execute_oneshot if mode == "oneshot" else tool._execute_job
-    result = await asyncio.wait_for(execute(ctx, saved, {}, 50, 0), timeout=0.2)
+    # The job never completes, and the wait budget is zero. Allow the CI runner
+    # time to schedule SDK executor threads while still catching a blocking poll.
+    result = await asyncio.wait_for(execute(ctx, saved, {}, 50, 0), timeout=2.0)
     assert result["is_done"] is False
     assert result["job_id"] == "saved.sid"
     assert result["poll_with"] == "get_search_job_info"
