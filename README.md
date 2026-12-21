@@ -28,6 +28,7 @@ Python integrations: see the [package namespace migration guide](docs/guides/pac
 - [Configuration](#configuration)
 - [Connect a client](#connect-a-client)
 - [Tools](#tools)
+- [Read-only vs write tools, and how to gate writes](#read-only-vs-write-tools-and-how-to-gate-writes)
 - [Resources and prompts](#resources-and-prompts)
 - [ITSI MCP server](#itsi-mcp-server)
 - [Run with Docker](#run-with-docker)
@@ -186,6 +187,51 @@ The core server registers these tools (source: `src/mcp_server_for_splunk/tools/
 | Workflows | `list_workflows` / `workflow_builder` / `workflow_requirements` / `get_executed_workflows` | Discover, author and validate troubleshooting workflow JSON |
 
 Workflow JSON definitions are for discovery, validation and external orchestration. The built-in `workflow_runner` was removed with the move to FastMCP 4 / MCP SDK v2. See the [workflows guide](docs/guides/workflows/README.md) and the [tools reference](docs/reference/tools.md).
+
+## Read-only vs write tools, and how to gate writes
+
+An agent can call write tools when those tools are registered and the Splunk credentials allow the change. Approval is a deployment choice: Splunk role permissions, delete confirmation, and, if you use it, a reviewed change plan.
+
+The lists below come from the core tool registry (`discover_tools()` → `tool_registry`). That registry currently holds 55 tools: 45 read-only and 10 that can write to Splunk. The registry has no read/write flag; a tool is listed as write when its implementation creates, updates, deletes, or otherwise changes Splunk objects. `sentry_test` and `user_agent_info` are FastMCP diagnostics outside this registry.
+
+### Read-only tools
+
+These tools query Splunk, return documentation, or work with workflow JSON. Saved searches, alerts, dashboards, KV Store collections, apps, and `.conf` stanzas stay unchanged.
+
+`discover_splunk_docs`, `enhance_tool_description`, `execute_saved_search`, `get_admin_guide`, `get_cim_reference`, `get_config_spec`, `get_configurations`, `get_dashboard_definition`, `get_executed_workflows`, `get_kvstore_data`, `get_metadata`, `get_saved_search_details`, `get_search_job_info`, `get_search_job_results`, `get_spl_reference`, `get_splunk_cheat_sheet`, `get_splunk_documentation`, `get_splunk_health`, `get_studio_topic`, `get_troubleshooting_guide`, `list_admin_topics`, `list_alert_actions`, `list_apps`, `list_available_topics`, `list_cim_data_models`, `list_config_files`, `list_dashboard_studio_topics`, `list_dashboards`, `list_indexes`, `list_kvstore_collections`, `list_lookup_definitions`, `list_lookup_files`, `list_saved_searches`, `list_sources`, `list_sourcetypes`, `list_spl_commands`, `list_triggered_alerts`, `list_troubleshooting_topics`, `list_users`, `list_workflows`, `me`, `run_oneshot_search`, `run_splunk_search`, `workflow_builder`, `workflow_requirements`
+
+`run_oneshot_search` and `run_splunk_search` pass caller SPL through `sanitize_search_query`, then dispatch a search job. That check blocks `collect`, `outputlookup`, `outputcsv`, `delete`, `sendemail`, `script`, and `run`. `execute_saved_search` looks up a saved search by name and dispatches the stored search. Metadata helpers such as `get_metadata`, `list_sources`, and `list_sourcetypes` dispatch internally built metadata queries.
+
+### Write tools
+
+These tools can change Splunk when the connected account has permission:
+
+| Tool | What it can change |
+|---|---|
+| `create_saved_search` | Create a saved search |
+| `update_saved_search` | Update a saved search |
+| `delete_saved_search` | Delete a saved search (`confirm=true` required) |
+| `create_alert` | Create an alert (scheduled saved search) |
+| `update_alert` | Update an alert |
+| `delete_alert` | Delete an alert (`confirm=true` required) |
+| `create_dashboard` | Create a dashboard; `overwrite=true` updates an existing one |
+| `create_kvstore_collection` | Create a KV Store collection; optional lookup definition |
+| `manage_apps` | Enable, disable, restart, or reload an app |
+| `create_config` | Create or update a `.conf` stanza at app level |
+
+The optional ITSI plugin registers a separate `itsi` toolset with its own read and write tools. That plugin toolset sits outside the core registry above.
+
+### How to gate writes
+
+Write tools remain registered. Gate writes with the Splunk role on the credentials you connect. `X-MCP-Toolsets` and `MCP_DEFAULT_TOOLSETS` choose plugin toolsets (`splunk`, `itsi`, `all`). `MCP_DISABLE_PLUGINS=true` skips plugin loading, including ITSI.
+
+To keep an agent from changing Splunk:
+
+- Connect with a Splunk token or user whose role can search and read. Omit create, update, and delete capabilities for the objects above. Splunk still enforces those capabilities on every call.
+- `delete_saved_search` and `delete_alert` run only when `confirm=true` is set.
+- Omit the ITSI toolset unless you intend to expose ITSI tools.
+
+Write changes that should be reviewed before they reach Splunk can go through a change plan in the Deslicer Automation Platform (DAP): [change plans](https://deslicer.ai/docs/automation-platform/change-plans). A plan is created, reviewed, approved, and then executed.
 
 ## Resources and prompts
 
