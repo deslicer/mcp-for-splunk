@@ -4,7 +4,9 @@ import json
 import re
 from dataclasses import dataclass
 from typing import Any, Literal
-from xml.etree import ElementTree
+
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 ThemeParam = Literal["light", "dark", "auto"]
 ResolvedTheme = Literal["light", "dark"]
@@ -115,11 +117,12 @@ class StudioDashboardWrapper:
     @staticmethod
     def unpack(definition: str) -> tuple[dict[str, Any], dict[str, str]]:
         """Read Studio's XML wrapper without accepting XML document type declarations."""
-        if "<!DOCTYPE" in definition or "<!ENTITY" in definition:
-            raise ValueError("Dashboard definition must not contain XML entity declarations")
-        # Splunk emits a small XML wrapper with CDATA JSON; rejecting DTDs
-        # above prevents expansion of declared entities, including external ones.
-        root = ElementTree.fromstring(definition)  # noqa: S314
+        try:
+            root = ElementTree.fromstring(
+                definition, forbid_dtd=True, forbid_entities=True, forbid_external=True
+            )
+        except DefusedXmlException as exc:
+            raise ValueError("Dashboard definition must not contain XML entity declarations") from exc
         node = root.find("definition")
         if node is None or not node.text:
             raise ValueError("Studio dashboard XML has no JSON definition")

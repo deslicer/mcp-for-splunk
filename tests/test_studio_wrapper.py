@@ -91,7 +91,7 @@ class TestDashboardDefinitionPreparer:
             assert not isinstance(result, str)
 
     def test_unpacks_split_cdata_and_rejects_doctype(self):
-        definition = {"title": "Literal ]]> text"}
+        definition = {"title": "Literal ]]> <!DOCTYPE and <!ENTITY text"}
         wrapped = StudioDashboardWrapper.wrap(
             definition, label=None, description=None, theme="dark"
         )
