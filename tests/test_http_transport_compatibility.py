@@ -18,7 +18,7 @@ from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertis
 @pytest.mark.parametrize("stateless", [True, False], ids=["sessionless", "session"])
 @pytest.mark.parametrize("json_response", [True, False], ids=["json", "sse"])
 @pytest.mark.parametrize("protocol", ["2025-11-25", "2026-07-28"])
-def test_http_discovery_and_tool_calls(monkeypatch, stateless, json_response, protocol):
+def test_http_discovery_and_tool_calls(monkeypatch, stateless, json_response, protocol, loopback_http_app):
     """Legacy sessions and modern discovery must both survive framework upgrades."""
     probe = FastMCP("HTTP compatibility probe")
 
@@ -45,7 +45,7 @@ def test_http_discovery_and_tool_calls(monkeypatch, stateless, json_response, pr
     modern = protocol == "2026-07-28"
     client_info = {"name": "http-compatibility-test", "version": "1"}
 
-    with TestClient(server.create_root_app(probe), base_url="http://localhost") as client:
+    with TestClient(loopback_http_app(probe), base_url="http://localhost") as client:
 
         def request(method, params, request_id):
             if modern:

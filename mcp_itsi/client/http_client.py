@@ -50,11 +50,14 @@ class ITSIClient:
         self._client: httpx.AsyncClient | None = None
 
     async def __aenter__(self) -> ITSIClient:
+        headers = {"Accept": "application/json"}
+        if self._cfg.connect_address:
+            headers["Host"] = self._cfg.host_header
         self._client = httpx.AsyncClient(
-            base_url=self._cfg.base_url,
+            base_url=self._cfg.connect_base_url,
             timeout=self._timeout,
             verify=self._cfg.verify_ssl,
-            headers={"Accept": "application/json"},
+            headers=headers,
             auth=self._build_auth(),
         )
         return self
@@ -100,12 +103,15 @@ class ITSIClient:
 
         logger.debug("ITSI %s %s params=%s", method, url, params)
 
+        # Pinned connections dial the IP; SNI and certificate checks use the hostname.
+        extensions = {"sni_hostname": self._cfg.splunk_host} if self._cfg.connect_address else None
         response = await self._client.request(
             method,
             url,
             params=params,
             json=json_body,
             data=data,
+            extensions=extensions,
         )
 
         if response.status_code >= 400:

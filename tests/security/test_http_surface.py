@@ -19,14 +19,14 @@ class TestHealthEndpointSecurity:
     """Test /health endpoint security - ensure only benign info is exposed."""
 
     @pytest.mark.asyncio
-    async def test_health_endpoint_returns_minimal_info(self):
+    async def test_health_endpoint_returns_minimal_info(self, loopback_http_app):
         """Health endpoint should expose only benign, non-sensitive information."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         try:
             from asgi_lifespan import LifespanManager
@@ -79,14 +79,14 @@ class TestHealthEndpointSecurity:
                 pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_health_endpoint_no_auth_required(self):
+    async def test_health_endpoint_no_auth_required(self, loopback_http_app):
         """Health endpoint should work without any authentication."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         try:
             from asgi_lifespan import LifespanManager
@@ -107,14 +107,14 @@ class TestMalformedRequestHandling:
     """Test handling of malformed or malicious requests."""
 
     @pytest.mark.asyncio
-    async def test_very_long_spl_query_handled_gracefully(self):
+    async def test_very_long_spl_query_handled_gracefully(self, loopback_http_app):
         """Very long SPL strings should not cause crashes or expose errors."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Create a very long query (100KB)
         long_query = "index=main " + "A" * 100000
@@ -156,14 +156,14 @@ class TestMalformedRequestHandling:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_invalid_json_handled_gracefully(self):
+    async def test_invalid_json_handled_gracefully(self, loopback_http_app):
         """Invalid JSON should return error without exposing internals."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         invalid_json = '{"jsonrpc": "2.0", "id": "1", "method": "tools/call", "params": {invalid}'
 
@@ -193,14 +193,14 @@ class TestMalformedRequestHandling:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_special_characters_in_query(self):
+    async def test_special_characters_in_query(self, loopback_http_app):
         """Special characters in queries should be handled safely."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Various injection attempts
         injection_payloads = [
@@ -252,14 +252,14 @@ class TestErrorResponseSanitization:
     """Test that error responses don't expose sensitive information."""
 
     @pytest.mark.asyncio
-    async def test_error_response_no_stack_traces(self):
+    async def test_error_response_no_stack_traces(self, loopback_http_app):
         """Error responses should not contain Python stack traces."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Call a non-existent tool to trigger error
         body = {
@@ -297,14 +297,14 @@ class TestErrorResponseSanitization:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_error_response_no_internal_paths(self):
+    async def test_error_response_no_internal_paths(self, loopback_http_app):
         """Error responses should not expose internal file paths."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Trigger an error with invalid parameters
         body = {
@@ -346,14 +346,14 @@ class TestErrorResponseSanitization:
             pytest.skip("ASGI lifespan not available")
 
     @pytest.mark.asyncio
-    async def test_error_response_no_secrets(self):
+    async def test_error_response_no_secrets(self, loopback_http_app):
         """Error responses should not contain secrets or credentials."""
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         # Try to trigger an error with bad credentials
         body = {
@@ -398,16 +398,16 @@ class TestRequestRateLimiting:
     """Test rate limiting and DoS protection."""
 
     @pytest.mark.asyncio
-    async def test_rapid_requests_dont_crash_server(self):
+    async def test_rapid_requests_dont_crash_server(self, loopback_http_app):
         """Rapid requests should be handled without crashing."""
         import asyncio
 
         import httpx
 
-        from mcp_server_for_splunk.server import create_root_app, get_mcp
+        from mcp_server_for_splunk.server import get_mcp
 
         mcp = get_mcp()
-        app = create_root_app(mcp)
+        app = loopback_http_app(mcp)
 
         try:
             from asgi_lifespan import LifespanManager
