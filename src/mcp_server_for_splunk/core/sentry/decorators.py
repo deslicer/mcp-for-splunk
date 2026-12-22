@@ -8,7 +8,7 @@ from collections.abc import Callable
 from typing import Any, TypeVar
 
 from .config import is_sentry_initialized, mcp_session_id, mcp_tool_name
-from .spans import set_span_data, set_span_status, start_span
+from .spans import set_span_data, set_span_payload, set_span_status, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +67,7 @@ def trace_mcp_tool(tool_name: str | None = None):
                             set_span_data(span, "mcp.session.id", session_id)
 
                         sanitized_kwargs = _sanitize_kwargs(kwargs)
-                        set_span_data(span, "mcp.tool.arguments", sanitized_kwargs)
+                        set_span_payload(span, "mcp.tool.arguments", sanitized_kwargs)
 
                         try:
                             result = await func(*args, **kwargs)
@@ -233,7 +233,7 @@ def trace_splunk_operation(operation: str):
                             query = first_arg
 
                     if query and isinstance(query, str):
-                        set_span_data(span,
+                        set_span_payload(span,
                             "splunk.query_preview", query[:200] if len(query) > 200 else query
                         )
                         set_span_data(span, "splunk.query_length", len(query))

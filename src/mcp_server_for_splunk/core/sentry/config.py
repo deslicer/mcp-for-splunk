@@ -50,6 +50,11 @@ def is_sentry_enabled() -> bool:
     return bool(dsn)
 
 
+def send_pii_enabled() -> bool:
+    """Whether SENTRY_SEND_PII allows user data (tool arguments, queries, bodies) on spans."""
+    return os.getenv("SENTRY_SEND_PII", "false").lower() == "true"
+
+
 def _restricted_data_collection() -> dict[str, Any]:
     """Approximate previous send_default_pii=False behaviour under sentry-sdk 3."""
     return {
@@ -127,7 +132,7 @@ def init_sentry() -> bool:
             )
         )
         debug = os.getenv("SENTRY_DEBUG", "false").lower() == "true"
-        send_pii = os.getenv("SENTRY_SEND_PII", "false").lower() == "true"
+        send_pii = send_pii_enabled()
         # sentry-sdk 3 removed init(enable_logs=...). Logging capture is controlled by
         # whether LoggingIntegration is registered (SENTRY_ENABLE_LOGS, default true).
         enable_logs = os.getenv("SENTRY_ENABLE_LOGS", "true").lower() == "true"

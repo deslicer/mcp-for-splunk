@@ -1,7 +1,6 @@
 """Sentry HTTP middleware for request tracing."""
 
 import logging
-import os
 import time
 import uuid
 from typing import cast
@@ -12,7 +11,7 @@ from starlette.responses import Response
 
 from .config import is_sentry_initialized, mcp_request_id, mcp_session_id
 from .context import add_breadcrumb
-from .spans import set_span_data, set_span_status, start_span
+from .spans import set_span_data, set_span_payload, set_span_status, start_span
 
 logger = logging.getLogger(__name__)
 
@@ -77,8 +76,8 @@ class SentryHTTPMiddleware(BaseHTTPMiddleware):
                 # when SENTRY_SEND_PII is off (data_collection does not scrub span attrs).
                 set_span_data(transaction, "http.path", path)
 
-                if request.client and os.getenv("SENTRY_SEND_PII", "false").lower() == "true":
-                    set_span_data(transaction, "client.ip", request.client.host)
+                if request.client:
+                    set_span_payload(transaction, "client.ip", request.client.host)
 
                 add_breadcrumb(
                     message=f"HTTP {method} {path}",
