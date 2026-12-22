@@ -12,6 +12,8 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from .config import send_pii_enabled
+
 
 def _attr_value(value: Any) -> Any:
     """Coerce values to attribute-safe primitives for sentry-sdk 3."""
@@ -33,6 +35,17 @@ def set_span_data(span: Any, key: str, value: Any) -> None:
         span.set_attribute(key, _attr_value(value))
     except Exception:
         return
+
+
+def set_span_payload(span: Any, key: str, value: Any) -> None:
+    """Set a span attribute that may hold user data (tool arguments, SPL, request/response bodies).
+
+    `data_collection` only filters what Sentry's integrations collect, not attributes set
+    by hand, so these are dropped unless SENTRY_SEND_PII=true. Sizes, counts and statuses
+    still go through `set_span_data`.
+    """
+    if send_pii_enabled():
+        set_span_data(span, key, value)
 
 
 def set_span_status(span: Any, status: str) -> None:
