@@ -2,7 +2,7 @@
 Tool for retrieving common metadata values (hosts, sourcetypes, sources) for an index.
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from fastmcp import Context
 from splunklib.results import JSONResultsReader
@@ -13,7 +13,11 @@ from mcp_server_for_splunk.core.list_paging import (
     build_paging,
     validate_pagination,
 )
-from mcp_server_for_splunk.core.splunk_metadata_page import fetch_metadata_page, validate_index_name
+from mcp_server_for_splunk.core.splunk_metadata_page import (
+    MetadataType,
+    fetch_metadata_page,
+    validate_index_name,
+)
 from mcp_server_for_splunk.core.utils import log_tool_execution
 
 
@@ -61,13 +65,19 @@ class GetMetadata(BaseTool):
             limit=limit,
             offset=offset,
         )
+        if field == "sourcetype" and (not earliest_time.strip() or not latest_time.strip()):
+            return cast(
+                "dict[str, Any]",
+                self.format_error_response("Both earliest_time and latest_time must be provided"),
+            )
+
         is_available, service, error_msg = self.check_splunk_available(ctx)
         if not is_available:
-            return self.format_error_response(error_msg)
+            return cast("dict[str, Any]", self.format_error_response(error_msg))
 
         try:
             if field in {"host", "source"}:
-                metadata_type = "hosts" if field == "host" else "sources"
+                metadata_type: MetadataType = "hosts" if field == "host" else "sources"
                 page = fetch_metadata_page(
                     service,
                     metadata_type=metadata_type,
@@ -90,19 +100,22 @@ class GetMetadata(BaseTool):
                     count=params.count,
                 )
         except PaginationError as e:
-            return self.format_error_response(str(e))
+            return cast("dict[str, Any]", self.format_error_response(str(e)))
         except Exception as e:
             self.logger.error("Failed to retrieve metadata values: %s", e)
             await ctx.error(f"Failed to retrieve metadata values: {e}")
-            return self.format_error_response(str(e))
+            return cast("dict[str, Any]", self.format_error_response(str(e)))
 
-        return self.format_success_response(
-            {
-                "index": index,
-                "field": field,
-                "values": values,
-                **paging,
-            }
+        return cast(
+            "dict[str, Any]",
+            self.format_success_response(
+                {
+                    "index": index,
+                    "field": field,
+                    "values": values,
+                    **paging,
+                }
+            ),
         )
 
     @staticmethod
@@ -115,23 +128,25 @@ class GetMetadata(BaseTool):
         offset: int,
     ) -> tuple[list[str], int]:
         index = validate_index_name(index)
-        total_query = (
-            f"| tstats count where index={index} earliest={earliest_time} "
-            f"latest={latest_time} by sourcetype | stats count"
-        )
+        # Splunk parses time bounds as search job arguments, outside the SPL query.
+        search_options = {
+            "output_mode": "json",
+            "earliest_time": earliest_time,
+            "latest_time": latest_time,
+        }
+        search = f"| tstats count where index={index} by sourcetype"
+        total_query = f"{search} | stats count"
         page_query = (
-            f"| tstats count where index={index} earliest={earliest_time} "
-            f"latest={latest_time} by sourcetype | sort sourcetype "
-            f"| streamstats count as row | where row > {offset} "
-            f"| head {count} | fields sourcetype"
+            f"{search} | sort sourcetype | streamstats count as row "
+            f"| where row > {offset} | head {count} | fields sourcetype"
         )
         total = 0
-        for result in JSONResultsReader(service.jobs.oneshot(total_query, output_mode="json")):
+        for result in JSONResultsReader(service.jobs.oneshot(total_query, **search_options)):
             if isinstance(result, dict) and "count" in result:
                 total = int(float(result["count"]))
                 break
         values: list[str] = []
-        for result in JSONResultsReader(service.jobs.oneshot(page_query, output_mode="json")):
+        for result in JSONResultsReader(service.jobs.oneshot(page_query, **search_options)):
             if isinstance(result, dict) and "sourcetype" in result:
                 values.append(str(result["sourcetype"]))
         return values, total
