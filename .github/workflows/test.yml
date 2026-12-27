@@ -77,14 +77,17 @@ jobs:
         run: uv sync --locked --dev
 
       - name: Start Splunk container
-        run: docker compose -f docker-compose-splunk.yml up -d
+        run: |
+          docker network create splunk-network
+          docker compose -f docker-compose-splunk.yml up -d
 
       - name: Wait for Splunk readiness
         shell: bash
         run: |
           echo "Waiting for Splunk to become ready..."
           for i in {1..60}; do
-            if curl -k -s -u admin:Chang3d! https://localhost:8089/services/server/info > /dev/null; then
+            if curl --insecure --silent --fail --user "$SPLUNK_USERNAME:$SPLUNK_PASSWORD" \
+              https://localhost:8089/services/server/info > /dev/null; then
               echo "Splunk is ready";
               exit 0;
             fi

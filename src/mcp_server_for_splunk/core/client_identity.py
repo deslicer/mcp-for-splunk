@@ -104,7 +104,8 @@ class ClientConnectionManager:
         # Check if this is a server default configuration
         is_default_config = client_config.get("_is_default", False)
 
-        if is_default_config:
+        pinned_request = "splunk_hostname" in client_config
+        if is_default_config and not pinned_request:
             # For default server config, use a special approach
             return await self._get_default_connection(ctx, client_config)
 
@@ -112,7 +113,7 @@ class ClientConnectionManager:
         identity = self.create_client_identity(ctx, client_config)
 
         # Check for existing connection
-        if identity.client_id in self._connections:
+        if not pinned_request and identity.client_id in self._connections:
             try:
                 service = self._connections[identity.client_id]
                 # Validate connection is still alive
@@ -128,8 +129,9 @@ class ClientConnectionManager:
             self._validate_client_config(client_config)
             service = get_splunk_service(client_config)
 
-            # Store connection
-            self._connections[identity.client_id] = service
+            # Paired requests must validate their current DNS answers on each acquisition.
+            if not pinned_request:
+                self._connections[identity.client_id] = service
 
             # Security audit log
             self.logger.info(f"Established Splunk connection for client: {identity.client_id}")
@@ -287,6 +289,9 @@ class ClientConnectionManager:
             "scheme": (config.get("splunk_scheme") or "https").lower(),
         }
 
+        if "splunk_hostname" in config:
+            normalized["authority"] = config["splunk_hostname"].lower()
+            normalized["verify"] = str(config.get("splunk_verify_ssl"))
         splunk_cred_bearer = config.get("splunk_token")
         splunk_cred_session = config.get("splunk_session_token")
         if splunk_cred_bearer:

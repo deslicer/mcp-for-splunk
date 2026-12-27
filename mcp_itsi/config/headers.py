@@ -154,10 +154,14 @@ def extract_request_config(
         raise ValueError("Splunk HTTP requires the operator setting SPLUNK_VERIFY_SSL=false")
 
     header_host = _ci_get(headers, "X-Splunk-Host")
+    authority = _ci_get(headers, "X-Splunk-Hostname")
+    if authority is not None and not header_host:
+        raise ValueError("X-Splunk-Hostname requires a pinned X-Splunk-Host")
     connect_address: str | None = None
-    if header_host and header_host.strip():
+    if header_host:
         decision = evaluate_host(
-            header_host,
+            authority if authority is not None else header_host,
+            requested_address=header_host if authority is not None else None,
             trusted_hosts=(default_host, os.getenv("MCP_SPLUNK_HOST")),
             allowlist=HostAllowlist.parse(settings.splunk_host_allowlist),
         )
@@ -171,7 +175,8 @@ def extract_request_config(
     # Build the URL before copying operator credentials onto this request.
     SplunkEndpointUrl(scheme, host, port)
     use_defaults = (
-        same_host(host, default_host)
+        authority is None
+        and same_host(host, default_host)
         and port == settings.default_splunk_port
         and scheme == default_scheme
     )

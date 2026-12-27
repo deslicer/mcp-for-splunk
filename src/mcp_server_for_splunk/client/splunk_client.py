@@ -85,6 +85,8 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     env_scheme = os.getenv("SPLUNK_SCHEME", "https").strip().lower()
     operator_verify = explicit_verify_flag(os.getenv("SPLUNK_VERIFY_SSL"))
     request = client_config or {}
+    if not isinstance(request, Mapping):
+        raise TypeError("Splunk client config must be a mapping")
     requested_port = request.get("splunk_port")
     port = env_port if requested_port in (None, "") else int(requested_port)
     requested_scheme = request.get("splunk_scheme")
@@ -95,7 +97,13 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     host = env_host
     pinned_address = None
     requested_host = request.get("splunk_host")
-    if requested_host not in (None, ""):
+    authority = request.get("splunk_hostname")
+    if authority is not None:
+        if not requested_host:
+            raise SplunkHostNotAllowedError("X-Splunk-Hostname requires a pinned X-Splunk-Host")
+        decision = enforce_splunk_host_policy(authority, requested_address=requested_host)
+        host, pinned_address = decision.host, decision.address
+    elif requested_host not in (None, ""):
         decision = enforce_splunk_host_policy(requested_host)
         host, pinned_address = decision.host, decision.address
 
@@ -112,7 +120,7 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     if pinned_address:
         config[PINNED_ADDRESS_KEY] = pinned_address
 
-    if same_host(host, env_host) and port == env_port and scheme == env_scheme:
+    if authority is None and same_host(host, env_host) and port == env_port and scheme == env_scheme:
         config["username"] = os.getenv("SPLUNK_USERNAME")
         config["password"] = os.getenv("SPLUNK_PASSWORD")
         if env_bearer := os.getenv("SPLUNK_TOKEN"):

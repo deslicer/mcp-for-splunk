@@ -219,6 +219,13 @@ carries that MCP secret and the Splunk credential must use `X-Splunk-Token`.
 - The connection is pinned to the validated address, so DNS rebinding
   between check and connect cannot redirect it. TLS SNI and certificate
   checks still use the hostname.
+- Clients that already checked DNS may send the selected IP in
+  `X-Splunk-Host` and the original DNS name in `X-Splunk-Hostname`.
+  Include the request's own Splunk credentials. Both the SDK and ITSI
+  receivers check every DNS answer against local policy and require the
+  selected IP to be among those answers. They connect to that IP and use
+  the DNS name for HTTP and TLS. If the two resolvers see different
+  address sets, the request fails when the selected IP is absent.
 - Enterprise/on-prem operators may set `SPLUNK_HOST_ALLOWLIST`
   (hostnames, `*.suffix`, IPs/CIDRs) to additionally permit private Splunk
   hosts. SaaS deployments do not set it. Loopback needs a CIDR inside

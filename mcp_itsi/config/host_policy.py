@@ -202,12 +202,20 @@ def evaluate_host(
     trusted_hosts: Iterable[str | None],
     allowlist: HostAllowlist,
     resolver: Resolver = _default_resolver,
+    requested_address: object | None = None,
 ) -> HostDecision:
     """Validate ``host`` and return it with the address to pin, else raise."""
     value = normalize_host(host)
-    for t in trusted_hosts:
-        if t and t.strip() and same_host(value, t):
-            return HostDecision(value)
+    trusted = any(t and t.strip() and same_host(value, t) for t in trusted_hosts)
+    pin = None
+    if requested_address is not None:
+        # The supplied address selects one DNS answer. It grants no policy exception.
+        raw = normalize_host(requested_address)
+        pin = _parse_ip(raw)
+        if pin is None or "%" in raw or _parse_ip(value) is not None:
+            raise SplunkHostNotAllowedError("A pinned target requires an IP and a DNS hostname")
+    elif trusted:
+        return HostDecision(value)
 
     denied = SplunkHostNotAllowedError(
         f"Splunk host '{value}' is not permitted: it is private, internal or unresolvable. "
@@ -220,7 +228,7 @@ def evaluate_host(
             return HostDecision(value)
         raise denied
 
-    exact = value in allowlist.names
+    exact = trusted or value in allowlist.names
     by_suffix = any(value.endswith(s) for s in allowlist.suffixes)
     if not (exact or by_suffix) and _is_internal_name(value):
         raise denied
@@ -232,7 +240,9 @@ def evaluate_host(
     for r in resolved:
         if not _ip_allowed(allowlist, r, private_ok=private_ok):
             raise denied
-    return HostDecision(value, str(resolved[0]))
+    if pin is not None and pin not in resolved:
+        raise SplunkHostNotAllowedError("Pinned address is absent from the permitted DNS answers")
+    return HostDecision(value, str(pin if pin is not None else resolved[0]))
 
 
 def check_host(
@@ -253,10 +263,13 @@ def configured_splunk_hosts() -> tuple[str | None, ...]:
     return (os.getenv("SPLUNK_HOST"), os.getenv("MCP_SPLUNK_HOST"))
 
 
-def enforce_splunk_host_policy(host: object) -> HostDecision:
+def enforce_splunk_host_policy(
+    host: object, *, requested_address: object | None = None
+) -> HostDecision:
     """Validate a caller-supplied host against the environment-configured policy."""
     return evaluate_host(
         host,
+        requested_address=requested_address,
         trusted_hosts=configured_splunk_hosts(),
         allowlist=HostAllowlist.parse(os.getenv("SPLUNK_HOST_ALLOWLIST")),
     )
