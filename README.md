@@ -138,7 +138,7 @@ Start the server once, then let each client send its own Splunk target in header
 }
 ```
 
-Supported headers: `X-Splunk-Host`, `X-Splunk-Port`, `X-Splunk-Scheme`, `X-Splunk-Token`, `X-Splunk-Username`, `X-Splunk-Password`, `X-Splunk-Session-Token`, `X-Splunk-Verify-SSL`, `X-Splunk-Web-Url`, `X-Splunk-Web-Port`, `X-Splunk-Web-Locale`, `X-MCP-Toolsets`. Sessionless mode is the default. Send a stable `X-Session-ID` if you want config cached across requests. See [HTTP client connection modes](docs/guides/configuration/http-client-modes.md). If you run from a checkout, use port `8003`.
+Supported headers: `X-Splunk-Host`, `X-Splunk-Port`, `X-Splunk-Scheme`, `X-Splunk-Token`, `X-Splunk-Username`, `X-Splunk-Password`, `X-Splunk-Session-Token`, `X-Splunk-Verify-SSL`, `X-Splunk-Web-Url`, `X-Splunk-Web-Port`, `X-Splunk-Web-Locale`, `X-MCP-Toolsets`. Sessionless mode is the default. Send the Splunk connection headers on every HTTP request that uses client-supplied Splunk access. See [HTTP client connection modes](docs/guides/configuration/http-client-modes.md). If you run from a checkout, use port `8003`.
 
 ## Tools
 

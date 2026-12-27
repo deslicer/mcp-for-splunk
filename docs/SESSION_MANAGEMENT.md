@@ -4,15 +4,15 @@ Streamable HTTP supports two client styles with this server:
 
 1. **Sessionless** (default) — `MCP_STATELESS_HTTP=true`; no sticky session
    required; send `X-Splunk-*` on each request.
-2. **Session-scoped** — send a stable `X-Session-ID` (or legacy
-   `MCP-Session-ID`) so Splunk config can be cached across requests.
+2. **Session-scoped** — let the SDK carry the server-issued `MCP-Session-ID`
+   when required, and send the Splunk headers on every request.
 
 For copy-paste client configs, see
 **[HTTP Client Connection Modes](guides/configuration/http-client-modes.md)**.
 
 HTTP clients should `GET /health` and read `http.session_mode` (or
 `X-MCP-Session-Mode`) before `initialize`. `sessionless` means omit session
-ids. Missing fields mean an older server — send a stable `X-Session-ID`.
+ids. When the discovery fields are missing, use the SDK's session handshake.
 
 ## Prefer a real MCP client
 
@@ -76,15 +76,11 @@ async with Client(transport) as client:
     await client.call_tool("list_indexes", {})
 ```
 
-## How config caching works
+## Request credentials
 
-1. **HeaderCaptureMiddleware** captures `X-Splunk-*` headers.
-2. **ClientConfigMiddleware** resolves a cache key:
-   `X-Session-ID` → `MCP-Session-ID` → bearer/session-token fingerprint → none.
-3. Tools read the per-request client config (or cache) and open Splunk.
-
-Password-only requests without a session id are not identity-cached. Use a
-token or send `X-Session-ID`.
+Set `X-Splunk-*` in the HTTP transport's default headers. Tools resolve the
+connection from the active request. A custom `X-Session-ID` is optional for
+log correlation.
 
 ## Troubleshooting
 
@@ -92,7 +88,6 @@ token or send `X-Session-ID`.
 |-------|-----|
 | Missing session ID | Use FastMCP Client; confirm `MCP_STATELESS_HTTP=true` for LB setups |
 | Splunk connection not available | Send `X-Splunk-*` headers or set server `SPLUNK_*` defaults |
-| Config bleeds across clients | Give each client a unique `X-Session-ID`, or use distinct tokens |
 
 ## Examples
 

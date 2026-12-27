@@ -2,15 +2,14 @@
 
 Connect an MCP client to Streamable HTTP (`/mcp`) in either **sessionless**
 (default) or **session-scoped** mode. Both modes send Splunk credentials on
-each request via `X-Splunk-*` headers. The difference is whether you pin a
-stable session key for config caching and sticky routing.
+each request via `X-Splunk-*` headers. Session-scoped clients also participate in the MCP transport handshake and can use sticky routing.
 
 ## Choose a mode
 
 | Mode | Server defaults | Client session headers | Best for |
 |------|-----------------|------------------------|----------|
 | **Sessionless** | `MCP_STATELESS_HTTP=true`, `MCP_JSON_RESPONSE=true` | Omit `X-Session-ID` / `MCP-Session-ID` | Official MCP clients, load-balanced replicas, bearer-token multi-tenant |
-| **Session-scoped** | Works with defaults; sticky LB optional when `MCP_STATELESS_HTTP=false` | Send a stable `X-Session-ID` (or honor `MCP-Session-ID`) | Long-lived IDE sessions, password auth that needs a cache key, sticky Traefik |
+| **Session-scoped** | Works with defaults; sticky LB optional when `MCP_STATELESS_HTTP=false` | Reuse the server-issued `MCP-Session-ID` when required | Long-lived IDE sessions and sticky Traefik |
 
 Use a real MCP client library (FastMCP Client, Cursor, Claude Desktop, MCP
 Inspector). Prefer bearer tokens (`X-Splunk-Token`) over passwords for HTTP.
@@ -54,7 +53,7 @@ X-MCP-Session-Mode: sessionless
 Client rule:
 
 1. If `http.session_mode` or `X-MCP-Session-Mode` is `sessionless`, omit session ids.
-2. If the value is `session` (operator set `MCP_STATELESS_HTTP=false`), send a stable `X-Session-ID`.
+2. If the value is `session` (operator set `MCP_STATELESS_HTTP=false`), follow the session handshake in your MCP SDK.
 3. If `/health` has no `http` block (older images), send a session id.
 4. If `/health` is unreachable, try sessionless first; on `Missing session ID`, retry with a session id.
 
@@ -96,9 +95,7 @@ X-Splunk-Token: <splunk-access-token>
 or internal hosts need an operator `SPLUNK_HOST_ALLOWLIST` entry. A host other
 than `SPLUNK_HOST` must come with its own Splunk credentials.
 
-Do **not** send `X-Session-ID` or `MCP-Session-ID` unless you want session-scoped
-caching. Password-only callers without a session id are not identity-cached;
-send a token or an `X-Session-ID` if you need cross-request config reuse.
+Supply the Splunk connection headers on each request. `X-Session-ID` is optional for log correlation.
 
 ### FastMCP Client (Python)
 
@@ -150,15 +147,10 @@ uv run python scripts/test_sessionless_http.py
 
 ## Session-scoped mode
 
-Send a stable client session key so the server can cache per-client Splunk
-config across requests. Prefer `X-Session-ID`. Legacy handshake-era clients may
-send `MCP-Session-ID`; the server honors it when `X-Session-ID` is absent.
-
-### When to use a session id
-
-- Username/password auth over HTTP (identity cache skips password-only keys)
-- IDE sessions that should keep one Splunk config for the whole conversation
-- Deployments that set `MCP_STATELESS_HTTP=false` and rely on sticky sessions
+Use a real MCP client to carry the session identifier returned by the handshake.
+Include the Splunk connection headers on each tool or resource request in that
+session. Existing clients that previously sent Splunk headers only at
+initialization should move them to their HTTP transport's default headers.
 
 ### Client headers (session + basic auth)
 
@@ -225,17 +217,11 @@ async with Client(transport) as client:
 }
 ```
 
-## How the server picks a cache key
+## Request credentials
 
-Priority for client-config caching:
-
-1. `X-Session-ID`
-2. `MCP-Session-ID` (header or protocol session)
-3. Identity fingerprint from host + bearer/session token (not password)
-4. No cache — each request must carry full Splunk headers
-
-Logs show keys like `cfg_<hash>` for token fingerprints, or your
-`X-Session-ID` value when present.
+Each HTTP tool or resource request uses its own Splunk connection headers.
+The MCP session carries protocol state. The optional `X-Session-ID` is a log
+correlation value.
 
 ## Required Accept header
 
@@ -253,7 +239,7 @@ FastMCP Client sets this for you. Raw `curl` must include it.
 |---------|--------------|-----|
 | `Missing session ID` | Stateful transport / raw HTTP without protocol handshake | Use FastMCP Client; or enable `MCP_STATELESS_HTTP=true` |
 | Splunk disconnected / wrong host | Headers missing or overridden by server `.env` | Send `X-Splunk-Host` + token/password on every request |
-| Password auth flaky without session | Password-only identity is not cached | Add `X-Session-ID` or switch to `X-Splunk-Token` |
+| Custom Splunk connection missing | Connection headers were set only for initialization | Set the headers on the HTTP transport for each request |
 | Tools differ per client | `X-MCP-Toolsets` or `MCP_DEFAULT_TOOLSETS` | See [Client Configuration](client_configuration.md#selecting-toolsets-x-mcp-toolsets) |
 
 ## Related

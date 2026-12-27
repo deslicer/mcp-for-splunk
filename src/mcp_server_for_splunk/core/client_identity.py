@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from fastmcp import Context
 from splunklib import client
+from starlette.requests import Request
 
 from mcp_server_for_splunk.client.splunk_client import get_splunk_service
 
@@ -108,11 +109,12 @@ class ClientConnectionManager:
             # For default server config, use a special approach
             return await self._get_default_connection(ctx, client_config)
 
-        # Regular client-specific connection handling
         identity = self.create_client_identity(ctx, client_config)
+        request = getattr(getattr(ctx, "request_context", None), "request", None)
+        reuse_connection = not isinstance(request, Request)
 
-        # Check for existing connection
-        if identity.client_id in self._connections:
+        # A caller-supplied HTTP configuration must authenticate on this request.
+        if reuse_connection and identity.client_id in self._connections:
             try:
                 service = self._connections[identity.client_id]
                 # Validate connection is still alive
@@ -128,8 +130,8 @@ class ClientConnectionManager:
             self._validate_client_config(client_config)
             service = get_splunk_service(client_config)
 
-            # Store connection
-            self._connections[identity.client_id] = service
+            if reuse_connection:
+                self._connections[identity.client_id] = service
 
             # Security audit log
             self.logger.info(f"Established Splunk connection for client: {identity.client_id}")
@@ -311,7 +313,7 @@ class ClientConnectionManager:
             ):
                 # Look for session header
                 headers = ctx.request_context.request.headers
-                session_id = headers.get("x-session-id") or headers.get("authorization", "")[:16]
+                session_id = headers.get("mcp-session-id") or headers.get("x-session-id")
                 if session_id:
                     return session_id
         except Exception:  # nosec B110
