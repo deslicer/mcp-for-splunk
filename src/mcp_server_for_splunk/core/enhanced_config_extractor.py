@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from fastmcp import Context
-from starlette.requests import Request
+
+from .request_credentials import active_http_request, require_request_splunk_credentials
 
 logger = logging.getLogger(__name__)
 
@@ -69,8 +70,7 @@ class EnhancedConfigExtractor:
             ("tool_parameters", lambda: self._extract_from_tool_params(tool_params)),
             ("http_headers", lambda: self._extract_from_http_headers(ctx)),
         ]
-        request = getattr(getattr(ctx, "request_context", None), "request", None)
-        if not isinstance(request, Request):
+        if active_http_request(ctx) is None:
             extraction_methods.extend(
                 [
                     ("middleware_context", lambda: self._extract_from_middleware_context(ctx)),
@@ -92,8 +92,9 @@ class EnhancedConfigExtractor:
             except Exception as e:
                 self.logger.debug(f"Failed to extract config using {method_name}: {e}")
 
-        # NEW: If no client configuration found, return server default configuration
-        # This allows resources to work with the default Splunk connection
+        if require_request_splunk_credentials(ctx):
+            return None
+
         self.logger.info("No client configuration found - using server default configuration")
         return self._get_server_default_config()
 
@@ -144,8 +145,8 @@ class EnhancedConfigExtractor:
 
     def _extract_from_http_headers(self, ctx: Context) -> dict[str, Any] | None:
         """Resolve client credentials from the active HTTP request."""
-        request = getattr(getattr(ctx, "request_context", None), "request", None)
-        if isinstance(request, Request):
+        request = active_http_request(ctx)
+        if request is not None:
             return self._extract_config_from_headers(dict(request.headers))
         return None
 

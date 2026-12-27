@@ -89,6 +89,7 @@ Copy [`env.example`](env.example) to `.env`. The main variables:
 | `MCP_DEFAULT_TOOLSETS` | Toolsets for clients that send no `X-MCP-Toolsets` header (`splunk`, `splunk,itsi`, `all`) | `splunk` |
 | `MCP_SEARCH_WAIT_SECONDS` | How long `run_splunk_search` / `run_oneshot_search` wait before returning | `15` |
 | `MCP_SERVER_TOKEN`, `MCP_AUTH_PROVIDER` | Inbound MCP authentication. HTTP refuses to start without one (see [Authentication](docs/guides/authentication.md)) | |
+| `MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS` | Allow authenticated HTTP clients in a single trust domain to share the server's Splunk credentials | `false` |
 | `MCP_AUTH_DISABLED`, `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY` | Dev-only opt-out: loopback bind, or both set for a private network | `false` |
 | `SPLUNK_HOST_ALLOWLIST` | Optional, enterprise/on-prem only: private Splunk hosts callers may target via `X-Splunk-Host` (hostnames, `*.suffix`, CIDRs). Public hosts never need it | empty (public hosts only) |
 | `MCP_ITSI_ENABLE_WRITES` | Register ITSI create/update/delete/ack/close tools | `false` |

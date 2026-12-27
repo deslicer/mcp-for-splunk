@@ -13,9 +13,13 @@ from uuid import uuid4
 
 from fastmcp import Context
 from splunklib import client
-from starlette.requests import Request
 
 from mcp_server_for_splunk.client.splunk_client import get_splunk_service
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    active_http_request,
+    require_request_splunk_credentials,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,8 +114,7 @@ class ClientConnectionManager:
             return await self._get_default_connection(ctx, client_config)
 
         identity = self.create_client_identity(ctx, client_config)
-        request = getattr(getattr(ctx, "request_context", None), "request", None)
-        reuse_connection = not isinstance(request, Request)
+        reuse_connection = active_http_request(ctx) is None
 
         # A caller-supplied HTTP configuration must authenticate on this request.
         if reuse_connection and identity.client_id in self._connections:
@@ -158,6 +161,9 @@ class ClientConnectionManager:
         Returns:
             Tuple of (ClientIdentity, Splunk Service)
         """
+        if require_request_splunk_credentials(ctx):
+            raise SplunkCredentialsRequiredError()
+
         # Create a special identity for default connections
         session_id = self._extract_session_id(ctx)
         default_client_id = f"default_server_{session_id[:8]}"

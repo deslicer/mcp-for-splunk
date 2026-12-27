@@ -10,10 +10,10 @@ from typing import Any
 
 from fastmcp import Context
 from splunklib import client
-from starlette.requests import Request
 
 from ..core.base import BaseResource
 from ..core.client_identity import ClientIdentity, SecurityError, get_client_manager
+from ..core.request_credentials import active_http_request, require_request_splunk_credentials
 from ..core.utils import extract_client_config_from_headers
 
 logger = logging.getLogger(__name__)
@@ -103,11 +103,14 @@ class ClientScopedResource(BaseResource):
     def _get_client_config_from_context(self, ctx: Context) -> dict[str, Any] | None:
         """Extract client configuration from MCP context"""
         try:
-            request = ctx.request_context.request
-            if isinstance(request, Request):
+            request = active_http_request(ctx)
+            if request is not None:
                 config = extract_client_config_from_headers(dict(request.headers))
                 if config:
                     return config
+
+            if require_request_splunk_credentials(ctx):
+                return None
 
             # Try lifespan context
             splunk_ctx = ctx.request_context.lifespan_context

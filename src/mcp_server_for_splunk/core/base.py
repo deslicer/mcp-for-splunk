@@ -13,6 +13,10 @@ from fastmcp.server.dependencies import get_http_headers
 from splunklib import client
 
 from mcp_server_for_splunk.client import splunk_client
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    require_request_splunk_credentials,
+)
 from mcp_server_for_splunk.core.splunk_errors import (
     SplunkAvailability,
     classify_splunk_error,
@@ -155,6 +159,9 @@ class BaseTool(ABC):
         except Exception as e:
             self.logger.debug("Failed to get client config from HTTP headers: %s", e)
 
+        if require_request_splunk_credentials(ctx):
+            return None
+
         # Priority 3: Lifespan context (client environment)
         try:
             splunk_ctx = self._get_splunk_context(ctx)
@@ -178,13 +185,15 @@ class BaseTool(ABC):
 
     def check_splunk_availability(self, ctx: Context) -> SplunkAvailability:
         """Preserve the connection failure code before reducing its cause to prose."""
-        splunk_ctx = self._get_splunk_context(ctx)
-
         client_config = self._resolve_client_config_sync(ctx)
         if client_config:
             try:
                 service = splunk_client.get_splunk_service(client_config)
                 return SplunkAvailability(True, service)
+            except SplunkCredentialsRequiredError as e:
+                return SplunkAvailability(
+                    False, error=str(e), error_code="splunk_credentials_required"
+                )
             except SplunkHostNotAllowedError as e:
                 return SplunkAvailability(False, error=str(e), error_code="host_not_allowed")
             except Exception as e:
@@ -198,7 +207,15 @@ class BaseTool(ABC):
                     error_code=classify_splunk_error(e, default="connection_failed"),
                 )
 
+        if require_request_splunk_credentials(ctx):
+            return SplunkAvailability(
+                False,
+                error=str(SplunkCredentialsRequiredError()),
+                error_code="splunk_credentials_required",
+            )
+
         # Fallback: use server default service established at startup
+        splunk_ctx = self._get_splunk_context(ctx)
         # Handle both SplunkContext objects and dict formats
         is_connected = False
         service = None

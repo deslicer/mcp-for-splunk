@@ -95,7 +95,16 @@ X-Splunk-Token: <splunk-access-token>
 or internal hosts need an operator `SPLUNK_HOST_ALLOWLIST` entry. A host other
 than `SPLUNK_HOST` must come with its own Splunk credentials.
 
-Supply the Splunk connection headers on each request. `X-Session-ID` is optional for log correlation.
+Supply Splunk credentials on every request that uses a Splunk tool or resource.
+Send `X-Splunk-Token`, `X-Splunk-Session-Token`, or both `X-Splunk-Username`
+and `X-Splunk-Password`. `X-Session-ID` is optional for log correlation.
+
+For a dedicated core Splunk server where every authenticated HTTP caller may
+use the same Splunk account, set
+`MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS=true` to allow calls without client
+credentials to use the configured server account. Leave it unset for shared
+or multi-tenant HTTP servers. Stdio clients can still use their environment
+credentials.
 
 ### FastMCP Client (Python)
 

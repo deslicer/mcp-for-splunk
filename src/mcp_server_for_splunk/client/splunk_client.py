@@ -16,6 +16,11 @@ from splunklib import binding, client
 
 from mcp_server_for_splunk.client.endpoint_url import SplunkEndpointUrl
 from mcp_server_for_splunk.client.pinned_handler import pinned_handler
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    active_http_request,
+    require_request_splunk_credentials,
+)
 from mcp_server_for_splunk.core.splunk_errors import safe_error_message
 from mcp_server_for_splunk.core.splunk_host_policy import (
     SplunkHostNotAllowedError,
@@ -69,6 +74,7 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
 
     A client-supplied host must pass :mod:`core.splunk_host_policy`, and
     environment credentials apply only to the operator's host, port and scheme.
+    HTTP callers use their own credentials unless shared defaults are enabled.
 
     Args:
         client_config: Optional configuration provided by the MCP client
@@ -85,6 +91,16 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     env_scheme = os.getenv("SPLUNK_SCHEME", "https").strip().lower()
     operator_verify = explicit_verify_flag(os.getenv("SPLUNK_VERIFY_SSL"))
     request = client_config or {}
+    has_caller_credentials = _has_caller_credentials(request)
+    if not has_caller_credentials and (
+        require_request_splunk_credentials()
+        or (
+            active_http_request() is not None
+            and any(key in request for key in _CALLER_CREDENTIAL_KEYS)
+        )
+    ):
+        raise SplunkCredentialsRequiredError()
+
     requested_port = request.get("splunk_port")
     port = env_port if requested_port in (None, "") else int(requested_port)
     requested_scheme = request.get("splunk_scheme")
@@ -112,14 +128,15 @@ def get_splunk_config(client_config: dict[str, Any] | None = None) -> dict[str, 
     if pinned_address:
         config[PINNED_ADDRESS_KEY] = pinned_address
 
-    if same_host(host, env_host) and port == env_port and scheme == env_scheme:
+    use_operator_origin = same_host(host, env_host) and port == env_port and scheme == env_scheme
+    if not has_caller_credentials and use_operator_origin:
         config["username"] = os.getenv("SPLUNK_USERNAME")
         config["password"] = os.getenv("SPLUNK_PASSWORD")
         if env_bearer := os.getenv("SPLUNK_TOKEN"):
             config["splunkToken"] = env_bearer
         if env_session := os.getenv("SPLUNK_SESSION_TOKEN"):
             config["token"] = env_session
-    elif not _has_caller_credentials(request):
+    elif not has_caller_credentials:
         raise SplunkHostNotAllowedError(
             f"Splunk endpoint for host '{host}' requires caller-supplied credentials"
         )
