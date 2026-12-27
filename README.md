@@ -89,6 +89,7 @@ Copy [`env.example`](env.example) to `.env`. The main variables:
 | `MCP_DEFAULT_TOOLSETS` | Toolsets for clients that send no `X-MCP-Toolsets` header (`splunk`, `splunk,itsi`, `all`) | `splunk` |
 | `MCP_SEARCH_WAIT_SECONDS` | How long `run_splunk_search` / `run_oneshot_search` wait before returning | `15` |
 | `MCP_SERVER_TOKEN`, `MCP_AUTH_PROVIDER` | Inbound MCP authentication. HTTP refuses to start without one (see [Authentication](docs/guides/authentication.md)) | |
+| `MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS` | Allow authenticated HTTP clients in a single trust domain to share the server's Splunk credentials | `false` |
 | `MCP_AUTH_DISABLED`, `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY` | Dev-only opt-out: loopback bind, or both set for a private network | `false` |
 | `SPLUNK_HOST_ALLOWLIST` | Optional, enterprise/on-prem only: private Splunk hosts callers may target via `X-Splunk-Host` (hostnames, `*.suffix`, CIDRs). Public hosts never need it | empty (public hosts only) |
 | `MCP_ITSI_ENABLE_WRITES` | Register ITSI create/update/delete/ack/close tools | `false` |
@@ -138,7 +139,7 @@ Start the server once, then let each client send its own Splunk target in header
 }
 ```
 
-Supported headers: `X-Splunk-Host`, `X-Splunk-Port`, `X-Splunk-Scheme`, `X-Splunk-Token`, `X-Splunk-Username`, `X-Splunk-Password`, `X-Splunk-Session-Token`, `X-Splunk-Verify-SSL`, `X-Splunk-Web-Url`, `X-Splunk-Web-Port`, `X-Splunk-Web-Locale`, `X-MCP-Toolsets`. Sessionless mode is the default. Send a stable `X-Session-ID` if you want config cached across requests. See [HTTP client connection modes](docs/guides/configuration/http-client-modes.md). If you run from a checkout, use port `8003`.
+Supported headers: `X-Splunk-Host`, `X-Splunk-Port`, `X-Splunk-Scheme`, `X-Splunk-Token`, `X-Splunk-Username`, `X-Splunk-Password`, `X-Splunk-Session-Token`, `X-Splunk-Verify-SSL`, `X-Splunk-Web-Url`, `X-Splunk-Web-Port`, `X-Splunk-Web-Locale`, `X-MCP-Toolsets`. Sessionless mode is the default. Send the Splunk connection headers on every HTTP request that uses client-supplied Splunk access. See [HTTP client connection modes](docs/guides/configuration/http-client-modes.md). If you run from a checkout, use port `8003`.
 
 ## Tools
 

@@ -8,6 +8,11 @@ import base64
 import logging
 from typing import Any
 
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    require_request_splunk_credentials,
+)
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -178,6 +183,9 @@ def validate_splunk_connection(ctx: Any) -> tuple[bool, Any, str]:
     Returns:
         Tuple of (is_available, service, error_message)
     """
+    if require_request_splunk_credentials(ctx):
+        return False, None, str(SplunkCredentialsRequiredError())
+
     try:
         splunk_ctx = ctx.request_context.lifespan_context
 

@@ -254,6 +254,8 @@ def mcp_server_for_search(search, monkeypatch, extra_tools=()):
     "stage,started", [("pre_execution", False), ("job_creation", None), ("result_retrieval", True)]
 )
 def test_search_error_over_production_http_app(search, monkeypatch, stage, started, loopback_http_app):
+    # This fixture uses a shared mock service to exercise backend failures.
+    monkeypatch.setenv("MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS", "true")
     if stage == "pre_execution":
         fail_availability(search, monkeypatch, certificate_failure())
     elif stage == "job_creation":

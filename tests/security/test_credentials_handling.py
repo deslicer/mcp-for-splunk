@@ -5,7 +5,7 @@ Tests for credential handling including:
 - Password masking in responses
 - Session credential isolation
 - Cross-session leakage prevention
-- Credential cleanup on session termination
+- Request-scoped credentials
 """
 
 import json
@@ -218,106 +218,6 @@ class TestSessionCredentialIsolation:
                     assert "host2.example.com" not in resp1.text
         except ImportError:
             pytest.skip("ASGI lifespan not available")
-
-
-@pytest.mark.integration
-@pytest.mark.security
-class TestSessionTerminationCleanup:
-    """Test that session termination clears cached credentials."""
-
-    @pytest.mark.asyncio
-    async def test_session_terminate_clears_cache(self, loopback_http_app):
-        """Session termination should clear cached client config."""
-        import httpx
-
-        from mcp_server_for_splunk.server import (
-            HEADER_CLIENT_CONFIG_CACHE,
-            get_mcp,
-        )
-
-        mcp = get_mcp()
-        app = loopback_http_app(mcp)
-
-        session_id = "terminate-test-session-001"
-        headers = {
-            "accept": "application/json",
-            "content-type": "application/json",
-            "X-Session-ID": session_id,
-            "X-Splunk-Host": "terminate-host.example.com",
-            "X-Splunk-Username": "terminate_user",
-            "X-Splunk-Password": "terminate_password_secret",  # gitleaks:allow (test data)
-        }
-
-        # First make a request to cache credentials
-        body = {
-            "jsonrpc": "2.0",
-            "id": "1",
-            "method": "tools/call",
-            "params": {"name": "user_agent_info", "arguments": {}},
-        }
-
-        try:
-            from asgi_lifespan import LifespanManager
-
-            async with LifespanManager(app):
-                transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-                    # Make initial request to cache credentials
-                    await client.post("/mcp", headers=headers, content=json.dumps(body))
-
-                    # Verify credentials were cached (if caching is happening)
-                    # This checks the global cache mechanism
-                    initial_cache_state = session_id in HEADER_CLIENT_CONFIG_CACHE
-
-                    # If caching is enabled, credentials should be cached
-                    if initial_cache_state:
-                        cached_config = HEADER_CLIENT_CONFIG_CACHE.get(session_id, {})
-                        # Verify structure (but not actual values for security)
-                        assert isinstance(cached_config, dict)
-
-                    # The middleware should clean up on session termination
-                    # (This tests the logic exists, actual termination depends on transport)
-        except ImportError:
-            pytest.skip("ASGI lifespan not available")
-
-
-@pytest.mark.unit
-@pytest.mark.security
-class TestCredentialMaskingInLogs:
-    """Test that credentials are masked in log output."""
-
-    def test_cache_summary_masks_sensitive_values(self):
-        """Cache summary should mask sensitive values."""
-        from mcp_server_for_splunk.server import HEADER_CLIENT_CONFIG_CACHE, _cache_summary
-
-        # Add test data to cache
-        test_session = "log-test-session"
-        HEADER_CLIENT_CONFIG_CACHE[test_session] = {
-            "splunk_host": "test.example.com",
-            "splunk_password": "super_secret_password",  # gitleaks:allow (test data)
-            "splunk_username": "testuser",
-            "authorization": "Bearer secret_token",  # gitleaks:allow (test data)
-        }
-
-        try:
-            summary = _cache_summary(include_values=True)
-
-            # Sensitive values should be masked
-            if test_session in summary:
-                session_data = summary[test_session]
-                if isinstance(session_data, dict):
-                    # Password should be masked
-                    if "splunk_password" in session_data:
-                        assert session_data["splunk_password"] == "***"
-                    # Authorization should be masked
-                    if "authorization" in session_data:
-                        assert session_data["authorization"] == "***"
-                    # Non-sensitive values can be shown
-                    if "splunk_host" in session_data:
-                        assert session_data["splunk_host"] == "test.example.com"
-        finally:
-            # Clean up
-            HEADER_CLIENT_CONFIG_CACHE.pop(test_session, None)
 
 
 @pytest.mark.unit

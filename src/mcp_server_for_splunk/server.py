@@ -12,7 +12,7 @@ import logging
 import os
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from importlib.metadata import entry_points
@@ -28,11 +28,6 @@ from starlette.responses import JSONResponse
 
 from mcp_server_for_splunk.cli.paths import source_checkout
 from mcp_server_for_splunk.core.base import SplunkContext
-from mcp_server_for_splunk.core.client_config_cache import (
-    ClientConfigCache,
-    ClientConfigCacheKeyResolver,
-    normalize_header_token,
-)
 from mcp_server_for_splunk.core.http_session_mode import HttpSessionModeAdvertiser
 from mcp_server_for_splunk.core.http_session_mode_middleware import HttpSessionModeHeaderMiddleware
 from mcp_server_for_splunk.core.inbound_auth import (
@@ -51,7 +46,6 @@ from mcp_server_for_splunk.core.otel import (
 )
 from mcp_server_for_splunk.core.sentry import init_sentry
 from mcp_server_for_splunk.core.session_disconnect_middleware import SessionDisconnectMiddleware
-from mcp_server_for_splunk.core.shared_context import http_headers_context
 from mcp_server_for_splunk.core.utils import extract_client_config_from_headers, parse_verify_flag
 from mcp_server_for_splunk.routes import setup_health_routes
 
@@ -112,10 +106,7 @@ try:
 except Exception:  # nosec B110
     pass  # Intentionally suppressed: warning filter is optional, not critical
 
-# Dual-era cache: X-Session-ID → MCP-Session-ID (legacy) → Splunk identity hash.
 # Modern 2026-07-28 connections may have no MCP-Session-ID.
-HEADER_CLIENT_CONFIG_CACHE = ClientConfigCache()
-_CACHE_KEY_RESOLVER = ClientConfigCacheKeyResolver()
 
 # Session correlation for logs
 current_session_id: ContextVar[str] = ContextVar("current_session_id", default="-")
@@ -164,16 +155,14 @@ if is_otel_enabled():
 
 
 # ------------------------------
-# Session / client-config cache keys (dual-era)
+# Session identifiers are used for log correlation only.
 # ------------------------------
-def _normalize_session_id(value: str | None) -> str | None:
-    """Normalize comma-duplicated session header values to one token."""
-    return normalize_header_token(value)
-
-
-def _extract_session_id_from_headers(headers: dict) -> str | None:
-    """Resolve a dual-era cache key from headers (X-Session-ID preferred)."""
-    return _CACHE_KEY_RESOLVER.resolve(headers, mcp_session_id=None)
+def _session_header(headers: Mapping[str, str]) -> str:
+    for name in ("x-session-id", "mcp-session-id"):
+        for value in headers.get(name, "").split(","):
+            if value.strip():
+                return value.strip()
+    return "-"
 
 
 # ------------------------------
@@ -251,103 +240,15 @@ def install_toolset_filter(mcp: FastMCP) -> bool:
     return ToolsetFilterMiddleware.install_once(mcp, known_toolsets=_known)
 
 
-def _cache_summary(include_values: bool = True) -> dict:
-    """Return a sanitized summary of the header client-config cache.
-
-    When include_values=True, includes key/value pairs with sensitive values masked.
-    Sensitive keys: '*password*', 'authorization', 'token'.
-    """
-    try:
-        summary: dict[str, dict | list[str]] = {}
-        for session_key, cfg in HEADER_CLIENT_CONFIG_CACHE.items():
-            if not include_values:
-                summary[session_key] = list(cfg.keys())
-                continue
-
-            sanitized: dict[str, object] = {}
-            for k, v in cfg.items():
-                k_lower = k.lower()
-                if any(s in k_lower for s in ["password", "authorization", "token"]):
-                    sanitized[k] = "***"
-                else:
-                    sanitized[k] = v
-            summary[session_key] = sanitized
-        return summary
-    except Exception:
-        return {"error": "unavailable"}
-
-
-# ASGI Middleware to capture HTTP headers
-class HeaderCaptureMiddleware(BaseHTTPMiddleware):
-    """
-    ASGI middleware that captures HTTP headers and stores them in a context variable
-    so they can be accessed by MCP middleware downstream.
-    """
+class RequestCorrelationMiddleware(BaseHTTPMiddleware):
+    """Attach the request's correlation identifier to downstream logs."""
 
     async def dispatch(self, request: Request, call_next):
-        """Capture headers and store in context variable before processing request."""
-        token = None
+        token = current_session_id.set(_session_header(request.headers))
         try:
-            # Convert headers to dict (case-insensitive)
-            headers = dict(request.headers)
-            logger.debug(f"Captured headers: {list(headers.keys())}")
-
-            # Set session correlation id as early as possible for all downstream logs
-            session_key = _extract_session_id_from_headers(headers) or "-"
-            token = current_session_id.set(session_key)
-
-            logger.info("HeaderCaptureMiddleware: Processing request to %s", request.url.path)
-
-            # Store headers in context variable
-            http_headers_context.set(headers)
-            logger.debug(f"Captured headers: {list(headers.keys())}")
-
-            # Log header extraction for debugging
-            splunk_headers = {k: v for k, v in headers.items() if k.lower().startswith("x-splunk-")}
-            if splunk_headers:
-                logger.debug("Captured Splunk headers: %s", list(splunk_headers.keys()))
-            else:
-                logger.debug("No Splunk headers found. Available headers: %s", list(headers.keys()))
-
-            # Extract and attach client config to the Starlette request state for tools to use
-            try:
-                client_config = extract_client_config_from_headers(headers)
-                if client_config:
-                    # Attach to request.state so BaseTool can retrieve it
-                    request.state.client_config = client_config
-                    logger.debug(
-                        "HeaderCaptureMiddleware: attached client_config to request.state (keys=%s)",
-                        list(client_config.keys()),
-                    )
-
-                    # Persist for subsequent Streamable HTTP requests (dual-era key)
-                    session_key = _extract_session_id_from_headers(headers)
-                    if session_key:
-                        HEADER_CLIENT_CONFIG_CACHE.set(session_key, client_config)
-                        logger.debug(
-                            "HeaderCaptureMiddleware: cached client_config for key %s (keys=%s)",
-                            session_key,
-                            list(client_config.keys()),
-                        )
-            except Exception as e:
-                logger.warning(f"Failed to attach client_config to request.state: {e}")
-
-        except Exception as e:
-            logger.error(f"Error capturing HTTP headers: {e}")
-            # Set empty dict as fallback
-            http_headers_context.set({})
-
-        # Continue processing the request
-        try:
-            response = await call_next(request)
-            return response
+            return await call_next(request)
         finally:
-            # Reset session correlation id for this request
-            if token is not None:
-                try:
-                    current_session_id.reset(token)
-                except Exception:  # nosec B110
-                    pass  # Intentionally suppressed: ContextVar reset is best-effort cleanup
+            current_session_id.reset(token)
 
 
 def extract_client_config_from_env() -> dict | None:
@@ -574,167 +475,24 @@ except Exception as e:
     mcp._splunk_context = SplunkContext(service=None, is_connected=False, client_config=None)
 
 
-# Middleware to extract client configuration from HTTP headers
-class ClientConfigMiddleware(Middleware):
-    """
-    Middleware to extract client configuration from HTTP headers for tools to use.
-
-    This middleware allows MCP clients to provide Splunk configuration
-    via HTTP headers instead of environment variables.
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.client_config_cache = {}
-        logger.info("ClientConfigMiddleware initialized")
+class RequestConfigMiddleware(Middleware):
+    """Expose the current HTTP request's headers to tools after transport auth."""
 
     async def on_request(self, context: MiddlewareContext, call_next):
-        """Handle all MCP requests and extract client configuration from headers if available."""
+        request_context = getattr(context.fastmcp_context, "request_context", None)
+        request = getattr(request_context, "request", None)
+        if isinstance(request, Request):
+            request.state.client_config = extract_client_config_from_headers(dict(request.headers))
 
-        # Log context information for debugging
-        session_id_val = getattr(context, "session_id", None)
-        logger.info(
-            "ClientConfigMiddleware: processing %s (session_id=%s)", context.method, session_id_val
-        )
-
-        # Set session correlation id for downstream logs (including splunklib binding)
-        # Prefer explicit session id; otherwise try X-Session-ID header; else '-'
-        headers = {}
+        session_id = getattr(context, "session_id", None)
+        token = current_session_id.set(session_id or current_session_id.get())
         try:
-            headers = http_headers_context.get({})
-            logger.debug(
-                "ClientConfigMiddleware: http_headers_context contains %d headers", len(headers)
-            )
-        except Exception as e:
-            logger.debug("ClientConfigMiddleware: failed to get http_headers_context: %s", e)
-            headers = {}
-        derived_session = session_id_val or _extract_session_id_from_headers(headers) or "-"
-        token = current_session_id.set(derived_session)
-
-        client_config = None
-
-        # Try to access HTTP headers from context variable (set by ASGI middleware)
-        try:
-            headers = http_headers_context.get({})
-
-            # Dual-era cache key (X-Session-ID → MCP-Session-ID → Splunk identity)
-            session_key = _CACHE_KEY_RESOLVER.resolve(
-                headers, mcp_session_id=getattr(context, "session_id", None)
-            )
-
-            if headers:
-                logger.info(
-                    "ClientConfigMiddleware: found HTTP headers (keys=%s)",
-                    list(headers.keys()),
-                )
-
-                client_config = extract_client_config_from_headers(headers)
-
-                if client_config:
-                    logger.info(
-                        "ClientConfigMiddleware: extracted client_config from headers (keys=%s, cache_key=%s)",
-                        list(client_config.keys()),
-                        session_key,
-                    )
-                    if session_key:
-                        self.client_config_cache[session_key] = client_config
-                        HEADER_CLIENT_CONFIG_CACHE.set(session_key, client_config)
-                else:
-                    logger.debug("No Splunk headers found in HTTP request")
-            else:
-                logger.debug("No HTTP headers found in context variable")
-
-            if not client_config and session_key:
-                client_config = self.client_config_cache.get(
-                    session_key
-                ) or HEADER_CLIENT_CONFIG_CACHE.get(session_key)
-                if client_config:
-                    logger.info(
-                        "ClientConfigMiddleware: using cached client_config for key %s",
-                        session_key,
-                    )
-
-            # Write per-request config and session into context state for tools
-            try:
-                if (
-                    client_config
-                    and hasattr(context, "fastmcp_context")
-                    and context.fastmcp_context
-                ):
-                    effective_session = session_key or derived_session
-                    current_session_id.set(effective_session)
-                    await context.fastmcp_context.set_state("client_config", client_config)
-                    if effective_session:
-                        await context.fastmcp_context.set_state("session_id", effective_session)
-                    _redact_keys = {
-                        "splunk_password",
-                        "splunk_token",
-                        "splunk_session_token",
-                    }
-                    logger.info(
-                        "ClientConfigMiddleware: wrote client_config to context state (keys=%s, session=%s, config=%s)",
-                        list(client_config.keys()),
-                        effective_session,
-                        {k: ("***" if k in _redact_keys else v) for k, v in client_config.items()},
-                    )
-                elif client_config:
-                    logger.warning(
-                        "ClientConfigMiddleware: client_config extracted but context.fastmcp_context not available (has_attr=%s, is_none=%s)",
-                        hasattr(context, "fastmcp_context"),
-                        (
-                            context.fastmcp_context is None
-                            if hasattr(context, "fastmcp_context")
-                            else "N/A"
-                        ),
-                    )
-            except Exception as e:
-                logger.warning(
-                    f"ClientConfigMiddleware: failed to set context state: {e}", exc_info=True
-                )
-
-        except Exception as e:
-            logger.error(f"Error extracting client config from headers: {e}")
-            logger.exception("Full traceback:")
-
-        # Do not write per-request client_config into global lifespan context to avoid cross-session leakage
-
-        # If this request is a session termination, clean up cached credentials
-        try:
-            if isinstance(getattr(context, "method", None), str):
-                if context.method in ("session/terminate", "session/end", "session/close"):
-                    headers = headers if isinstance(headers, dict) else {}
-                    session_key = _CACHE_KEY_RESOLVER.resolve(
-                        headers, mcp_session_id=getattr(context, "session_id", None)
-                    )
-                    if session_key and session_key in self.client_config_cache:
-                        self.client_config_cache.pop(session_key, None)
-                        logger.info(
-                            "ClientConfigMiddleware: cleared cached client_config for key %s",
-                            session_key,
-                        )
-                    if session_key and session_key in HEADER_CLIENT_CONFIG_CACHE:
-                        HEADER_CLIENT_CONFIG_CACHE.clear(session_key)
-                        logger.info(
-                            "ClientConfigMiddleware: cleared global cached client_config for key %s",
-                            session_key,
-                        )
-        except Exception:  # nosec B110
-            pass  # Intentionally suppressed: cache eviction is best-effort
-
-        # Continue with the request
-        try:
-            result = await call_next(context)
-            return result
+            return await call_next(context)
         finally:
-            # Clear session correlation after request completes
-            try:
-                current_session_id.reset(token)
-            except Exception:  # nosec B110
-                pass  # Intentionally suppressed: ContextVar reset is best-effort cleanup
+            current_session_id.reset(token)
 
 
-# Add the middleware to the server
-mcp.add_middleware(ClientConfigMiddleware())
+mcp.add_middleware(RequestConfigMiddleware())
 mcp.add_middleware(SessionDisconnectMiddleware())
 
 # Add Sentry MCP middleware if enabled
@@ -1041,18 +799,12 @@ async def user_agent_info(ctx: Context) -> str:
         return masked
 
     state: dict[str, object] = {}
-    try:
-        sess = await ctx.get_state("session_id")  # type: ignore[attr-defined]
-        if sess:
-            state["session_id"] = sess
-    except Exception:  # nosec B110
-        pass  # Intentionally suppressed: state retrieval is optional diagnostic info
-    try:
-        cfg = await ctx.get_state("client_config")  # type: ignore[attr-defined]
-        if isinstance(cfg, dict):
-            state["client_config"] = mask_sensitive(cfg)
-    except Exception:  # nosec B110
-        pass  # Intentionally suppressed: state retrieval is optional diagnostic info
+    session_id = current_session_id.get()
+    if session_id != "-":
+        state["session_id"] = session_id
+    config = extract_client_config_from_headers(headers)
+    if config:
+        state["client_config"] = mask_sensitive(config)
 
     return _json.dumps(
         {
@@ -1083,7 +835,7 @@ def create_root_app(server: FastMCP, *, bind_host: str | None = None) -> Starlet
     """Create the Starlette root app hosting the MCP HTTP app and middleware.
 
     - Builds the MCP app with path "/mcp"
-    - Applies `HeaderCaptureMiddleware` at the root level
+    - Applies `RequestCorrelationMiddleware` at the root level
     - Loads plugins once with both `mcp` and `root_app` available
     - Mounts the MCP app at "/"
     """
@@ -1110,7 +862,7 @@ def create_root_app(server: FastMCP, *, bind_host: str | None = None) -> Starlet
 
     # Parent Starlette application that applies middleware to the initial HTTP handshake
     root_app = Starlette(lifespan=mcp_app.lifespan)
-    root_app.add_middleware(HeaderCaptureMiddleware)
+    root_app.add_middleware(RequestCorrelationMiddleware)
     root_app.add_middleware(HttpSessionModeHeaderMiddleware, advertiser=HTTP_SESSION_MODE)
 
     # Instrument the app for OpenTelemetry: extract the W3C traceparent on
@@ -1122,7 +874,7 @@ def create_root_app(server: FastMCP, *, bind_host: str | None = None) -> Starlet
         except Exception as _otel_err:
             logger.warning("Failed to apply OpenTelemetry instrumentation: %s", _otel_err)
 
-    # Add Sentry HTTP middleware if enabled (must be added after HeaderCaptureMiddleware)
+    # Add Sentry HTTP middleware if enabled (must be added after RequestCorrelationMiddleware)
     if _sentry_enabled:
         try:
             root_app.add_middleware(SentryHTTPMiddleware)
@@ -1171,7 +923,7 @@ async def main(host: str | None = None, port: int | None = None):
         import uvicorn
 
         # Serve the root Starlette app so the MCP app is available under "/mcp"
-        # and the HeaderCaptureMiddleware is applied to incoming HTTP requests
+        # and the RequestCorrelationMiddleware is applied to incoming HTTP requests
         config = uvicorn.Config(
             root_app,
             host=host,

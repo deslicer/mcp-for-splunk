@@ -66,7 +66,9 @@ Add one or both of these to your `mcp.json` or settings, depending on transport:
 }
 ```
 
-##### HTTP session-scoped (stable `X-Session-ID`)
+##### HTTP session-scoped (SDK-managed session)
+
+The MCP SDK handles the transport session. Include the Splunk headers on every request.
 
 ```json
 {
@@ -132,7 +134,7 @@ transport = StreamableHttpTransport(
         "X-Splunk-Token": "eyJraWQiOiJzcGx1bmsuc2VjcmV0...",
         "X-Splunk-Scheme": "https",
         "X-Splunk-Verify-SSL": "true",
-        # Optional for session-scoped caching:
+        # Optional for log correlation:
         # "X-Session-ID": "my-session-123",
     },
 )

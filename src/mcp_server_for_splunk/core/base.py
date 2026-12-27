@@ -13,7 +13,10 @@ from fastmcp.server.dependencies import get_http_headers
 from splunklib import client
 
 from mcp_server_for_splunk.client import splunk_client
-from mcp_server_for_splunk.core.shared_context import http_headers_context
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    require_request_splunk_credentials,
+)
 from mcp_server_for_splunk.core.splunk_errors import (
     SplunkAvailability,
     classify_splunk_error,
@@ -76,67 +79,8 @@ class BaseTool(ABC):
         return client_config if client_config else None
 
     async def get_client_config_from_context(self, ctx: Context) -> dict[str, Any] | None:
-        """
-        Get client configuration from MCP context.
-
-        Checks multiple sources in priority order:
-        1. Context state (set by middleware per request)
-        2. HTTP request headers (for HTTP transport)
-        3. MCP client environment variables (lifespan context)
-
-        Args:
-            ctx: MCP context
-
-        Returns:
-            Client configuration dict or None
-        """
-        # Priority 1: Context state (preferred, set by middleware)
-        try:
-            if hasattr(ctx, "get_state"):
-                state_cfg = await ctx.get_state("client_config")  # type: ignore[attr-defined]
-                if state_cfg:
-                    self.logger.info(
-                        "Using client config from context state (keys=%s)", list(state_cfg.keys())
-                    )
-                    return state_cfg
-        except Exception as e:
-            self.logger.debug("Failed to get client config from context state: %s", e)
-
-        # Priority 2: HTTP headers (using FastMCP runtime dependencies)
-        try:
-            from fastmcp.server.dependencies import get_http_headers
-
-            headers = get_http_headers(include_all=True)
-            if headers:
-                self.logger.debug(
-                    "Attempting to extract config from HTTP headers (available: %s)",
-                    list(headers.keys()),
-                )
-
-                from mcp_server_for_splunk.core.utils import extract_client_config_from_headers
-
-                client_config = extract_client_config_from_headers(headers)
-
-                if client_config:
-                    self.logger.info(
-                        "Using client config from HTTP headers (keys=%s)",
-                        list(client_config.keys()),
-                    )
-                    return client_config
-        except Exception as e:
-            self.logger.debug("Failed to get client config from HTTP headers: %s", e)
-
-        # Priority 3: Lifespan context (client environment)
-        try:
-            splunk_ctx = ctx.request_context.lifespan_context
-            if hasattr(splunk_ctx, "client_config") and splunk_ctx.client_config:
-                self.logger.info("Using client config from environment variables")
-                return splunk_ctx.client_config
-        except Exception as e:
-            self.logger.debug("Failed to get client config from lifespan context: %s", e)
-
-        self.logger.debug("No client config found in any source")
-        return None
+        """Resolve configuration for this request or the configured client environment."""
+        return self._resolve_client_config_sync(ctx)
 
     async def get_splunk_service(
         self, ctx: Context, tool_level_config: dict[str, Any] | None = None
@@ -215,21 +159,10 @@ class BaseTool(ABC):
         except Exception as e:
             self.logger.debug("Failed to get client config from HTTP headers: %s", e)
 
-        # Priority 3: ContextVar headers (set by middleware)
-        try:
-            headers = http_headers_context.get()
-            if headers:
-                client_config = extract_client_config_from_headers(headers)
-                if client_config:
-                    self.logger.info(
-                        "Using client config from http_headers_context (keys=%s)",
-                        list(client_config.keys()),
-                    )
-                    return client_config
-        except Exception as e:
-            self.logger.debug("Failed to get client config from http_headers_context: %s", e)
+        if require_request_splunk_credentials(ctx):
+            return None
 
-        # Priority 4: Lifespan context (client environment)
+        # Priority 3: Lifespan context (client environment)
         try:
             splunk_ctx = self._get_splunk_context(ctx)
             if splunk_ctx:
@@ -252,13 +185,15 @@ class BaseTool(ABC):
 
     def check_splunk_availability(self, ctx: Context) -> SplunkAvailability:
         """Preserve the connection failure code before reducing its cause to prose."""
-        splunk_ctx = self._get_splunk_context(ctx)
-
         client_config = self._resolve_client_config_sync(ctx)
         if client_config:
             try:
                 service = splunk_client.get_splunk_service(client_config)
                 return SplunkAvailability(True, service)
+            except SplunkCredentialsRequiredError as e:
+                return SplunkAvailability(
+                    False, error=str(e), error_code="splunk_credentials_required"
+                )
             except SplunkHostNotAllowedError as e:
                 return SplunkAvailability(False, error=str(e), error_code="host_not_allowed")
             except Exception as e:
@@ -272,7 +207,15 @@ class BaseTool(ABC):
                     error_code=classify_splunk_error(e, default="connection_failed"),
                 )
 
+        if require_request_splunk_credentials(ctx):
+            return SplunkAvailability(
+                False,
+                error=str(SplunkCredentialsRequiredError()),
+                error_code="splunk_credentials_required",
+            )
+
         # Fallback: use server default service established at startup
+        splunk_ctx = self._get_splunk_context(ctx)
         # Handle both SplunkContext objects and dict formats
         is_connected = False
         service = None

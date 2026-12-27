@@ -15,6 +15,11 @@ from fastmcp import Context
 from splunklib import client
 
 from mcp_server_for_splunk.client.splunk_client import get_splunk_service
+from mcp_server_for_splunk.core.request_credentials import (
+    SplunkCredentialsRequiredError,
+    active_http_request,
+    require_request_splunk_credentials,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -108,11 +113,11 @@ class ClientConnectionManager:
             # For default server config, use a special approach
             return await self._get_default_connection(ctx, client_config)
 
-        # Regular client-specific connection handling
         identity = self.create_client_identity(ctx, client_config)
+        reuse_connection = active_http_request(ctx) is None
 
-        # Check for existing connection
-        if identity.client_id in self._connections:
+        # A caller-supplied HTTP configuration must authenticate on this request.
+        if reuse_connection and identity.client_id in self._connections:
             try:
                 service = self._connections[identity.client_id]
                 # Validate connection is still alive
@@ -128,8 +133,8 @@ class ClientConnectionManager:
             self._validate_client_config(client_config)
             service = get_splunk_service(client_config)
 
-            # Store connection
-            self._connections[identity.client_id] = service
+            if reuse_connection:
+                self._connections[identity.client_id] = service
 
             # Security audit log
             self.logger.info(f"Established Splunk connection for client: {identity.client_id}")
@@ -156,6 +161,9 @@ class ClientConnectionManager:
         Returns:
             Tuple of (ClientIdentity, Splunk Service)
         """
+        if require_request_splunk_credentials(ctx):
+            raise SplunkCredentialsRequiredError()
+
         # Create a special identity for default connections
         session_id = self._extract_session_id(ctx)
         default_client_id = f"default_server_{session_id[:8]}"
@@ -311,7 +319,7 @@ class ClientConnectionManager:
             ):
                 # Look for session header
                 headers = ctx.request_context.request.headers
-                session_id = headers.get("x-session-id") or headers.get("authorization", "")[:16]
+                session_id = headers.get("mcp-session-id") or headers.get("x-session-id")
                 if session_id:
                     return session_id
         except Exception:  # nosec B110

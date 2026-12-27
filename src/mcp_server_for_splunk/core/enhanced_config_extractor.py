@@ -19,9 +19,10 @@ from typing import Any
 
 from fastmcp import Context
 
+from .request_credentials import active_http_request, require_request_splunk_credentials
+
 logger = logging.getLogger(__name__)
 
-from .shared_context import http_headers_context  # noqa: E402
 from .utils import extract_client_config_from_headers, parse_verify_flag  # noqa: E402
 
 
@@ -67,16 +68,20 @@ class EnhancedConfigExtractor:
 
         extraction_methods = [
             ("tool_parameters", lambda: self._extract_from_tool_params(tool_params)),
-            ("context_variable_headers", self._extract_from_context_variable_headers),
-            ("middleware_context", lambda: self._extract_from_middleware_context(ctx)),
             ("http_headers", lambda: self._extract_from_http_headers(ctx)),
-            ("mcp_metadata", lambda: self._extract_from_mcp_metadata(ctx)),
-            ("config_file", lambda: self._extract_from_config_file(ctx)),
-            ("environment", lambda: self._extract_from_environment(ctx)),
-            ("websocket_session", lambda: self._extract_from_websocket_session(ctx)),
-            ("client_certificate", lambda: self._extract_from_client_certificate(ctx)),
-            ("json_payload", lambda: self._extract_from_json_payload(ctx)),
         ]
+        if active_http_request(ctx) is None:
+            extraction_methods.extend(
+                [
+                    ("middleware_context", lambda: self._extract_from_middleware_context(ctx)),
+                    ("mcp_metadata", lambda: self._extract_from_mcp_metadata(ctx)),
+                    ("config_file", lambda: self._extract_from_config_file(ctx)),
+                    ("environment", lambda: self._extract_from_environment(ctx)),
+                    ("websocket_session", lambda: self._extract_from_websocket_session(ctx)),
+                    ("client_certificate", lambda: self._extract_from_client_certificate(ctx)),
+                    ("json_payload", lambda: self._extract_from_json_payload(ctx)),
+                ]
+            )
 
         for method_name, extract_func in extraction_methods:
             try:
@@ -87,8 +92,9 @@ class EnhancedConfigExtractor:
             except Exception as e:
                 self.logger.debug(f"Failed to extract config using {method_name}: {e}")
 
-        # NEW: If no client configuration found, return server default configuration
-        # This allows resources to work with the default Splunk connection
+        if require_request_splunk_credentials(ctx):
+            return None
+
         self.logger.info("No client configuration found - using server default configuration")
         return self._get_server_default_config()
 
@@ -104,27 +110,6 @@ class EnhancedConfigExtractor:
             config[key] = tool_params[key]
 
         return config if config else None
-
-    def _extract_from_context_variable_headers(self) -> dict[str, Any] | None:
-        """Extract config from context variable headers"""
-        try:
-            # Get headers from the context variable
-            headers = http_headers_context.get({})
-            if headers:
-                self.logger.debug(f"Found HTTP headers in context variable: {list(headers.keys())}")
-                # Extract Splunk config from the headers
-                config = self._extract_config_from_headers(headers)
-                if config:
-                    self.logger.debug(
-                        "Successfully extracted Splunk config from context variable headers"
-                    )
-                    return config
-            else:
-                self.logger.debug("No headers found in context variable")
-        except Exception as e:
-            self.logger.debug(f"Error extracting from context variable headers: {e}")
-
-        return None
 
     def _extract_from_middleware_context(self, ctx: Context) -> dict[str, Any] | None:
         """Extract config from middleware context attributes"""
@@ -159,23 +144,10 @@ class EnhancedConfigExtractor:
         return None
 
     def _extract_from_http_headers(self, ctx: Context) -> dict[str, Any] | None:
-        """Extract config from HTTP headers (existing method)"""
-        try:
-            # First, check if the middleware stored the config in the request state
-            if hasattr(ctx.request_context, "request") and hasattr(
-                ctx.request_context.request, "state"
-            ):
-                if hasattr(ctx.request_context.request.state, "client_config"):
-                    return ctx.request_context.request.state.client_config
-
-            # Also check if the middleware stored it as splunk_client_config in the context
-            # This is where ClientConfigMiddleware actually stores it
-            if hasattr(ctx, "splunk_client_config") and ctx.splunk_client_config:
-                return ctx.splunk_client_config
-
-        except Exception as e:
-            self.logger.debug(f"Error extracting from HTTP headers: {e}")
-
+        """Resolve client credentials from the active HTTP request."""
+        request = active_http_request(ctx)
+        if request is not None:
+            return self._extract_config_from_headers(dict(request.headers))
         return None
 
     def _extract_from_mcp_metadata(self, ctx: Context) -> dict[str, Any] | None:

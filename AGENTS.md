@@ -36,7 +36,7 @@ uv run python src/mcp_server_for_splunk/server.py --host 127.0.0.1 --port 8014
 
 ```bash
 uv run ruff check src/ tests/
-uv run mypy src/mcp_server_for_splunk/core/client_config_cache.py   # targeted; full mypy via CI lint job
+uv run mypy src/mcp_server_for_splunk/core/base.py   # targeted; full mypy via CI lint job
 uv run pytest tests/ -q --ignore=tests/integration
 ```
 
