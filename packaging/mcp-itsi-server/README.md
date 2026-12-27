@@ -39,7 +39,12 @@ When installed alongside `mcp-server-for-splunk`, the ITSI tools auto-register o
 
 ## Auth (in one paragraph)
 
-Per-request `X-Splunk-*` headers (basic, bearer token, or splunkd session token), plus optional `X-ITSI-App` / `X-ITSI-User-NS` / `X-ITSI-API-Version` namespace overrides. Env defaults (`SPLUNK_HOST`, `SPLUNK_TOKEN`, `SPLUNK_USERNAME` / `SPLUNK_PASSWORD`, etc.) fill in any header the client omits. Same contract as the parent server — see the [client configuration guide](https://github.com/[REDACTED]/mcp-for-splunk/blob/main/docs/guides/configuration/client_configuration.md).
+Send a complete Splunk credential on every HTTP tool call that connects to
+Splunk. The supported `X-Splunk-*` headers carry basic credentials, a bearer
+token, or a Splunk session token. Optional `X-ITSI-*` headers select the
+namespace. Stdio uses the configured server credentials. Set
+`MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS=true` only in dedicated HTTP
+deployments where every authenticated caller may use the same Splunk account.
 
 ## Documentation
 

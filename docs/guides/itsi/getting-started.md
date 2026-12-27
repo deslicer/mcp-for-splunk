@@ -212,7 +212,10 @@ The ITSI server accepts the **same** auth headers as `mcp-for-splunk`. Precedenc
 - **Username/password**: `X-Splunk-Username` + `X-Splunk-Password`. Acceptable for development.
 - **Authorization: Bearer**: works **only** when the parent server has `MCP_AUTH_DISABLED=true`. This avoids confusing a Splunk token with an MCP-server JWT.
 
-Env defaults (`SPLUNK_TOKEN`, `MCP_SPLUNK_TOKEN`, `SPLUNK_SESSION_TOKEN`, `MCP_SPLUNK_SESSION_TOKEN`, `SPLUNK_USERNAME`/`SPLUNK_PASSWORD`) fill in any header the client omits.
+Send a complete Splunk credential on each HTTP call that uses a Splunk
+connection. Stdio can use environment credentials. A dedicated HTTP server
+can share its Splunk account with all authenticated callers by setting
+`MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS=true`.
 
 The full credential matrix and per-mode notes live in the [Client Configuration guide](../configuration/client_configuration.md).
 
@@ -220,7 +223,7 @@ The full credential matrix and per-mode notes live in the [Client Configuration 
 
 | Symptom | Likely cause / fix |
 |---|---|
-| `No Splunk credentials provided` on every call | Client isn't sending any of `X-Splunk-Token`, `X-Splunk-Session-Token`, or `X-Splunk-Username`+`X-Splunk-Password`; and no env defaults are set. |
+| `No Splunk credentials provided` on every call | Send `X-Splunk-Token`, `X-Splunk-Session-Token`, or both `X-Splunk-Username` and `X-Splunk-Password` on each HTTP call. |
 | `401 Unauthorized` from ITSI | Token expired, password mismatch, or basic auth pair sent against an SSO-only Splunk instance. |
 | `404 ITSI API` from a tool | Wrong namespace — pass `X-ITSI-App: SA-ITOA` and `X-ITSI-User-NS: nobody` (the defaults), or your custom values. |
 | Plugin doesn't appear in `tools/list` | `MCP_DISABLE_PLUGINS=true` is set, or `mcp_itsi` isn’t installed in the same env as `mcp-for-splunk`. Confirm with `uv run python -c "from mcp_itsi.tools import all_tools; print(len(all_tools()))"`. |

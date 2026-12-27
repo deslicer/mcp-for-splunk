@@ -70,7 +70,10 @@ The agent talks to the same URL it would use without the plugin; the new `itsi_*
 
 ### Auth in plugin mode
 
-ITSI uses **the same** `X-Splunk-*` headers and env defaults as the parent server. There’s nothing extra to configure for auth. The optional `X-ITSI-*` overrides (app/user namespace, API version) are honored only by the ITSI tools — the parent's tools ignore them.
+ITSI accepts the same `X-Splunk-*` headers as the parent server. Send a
+complete Splunk credential in each HTTP request that connects to Splunk.
+The optional `X-ITSI-*` headers select the app, user namespace, or API
+version for ITSI tools.
 
 ## Mode 2 — standalone
 
@@ -185,6 +188,10 @@ All have safe defaults; everything below is optional. Mirror values listed in [`
 | `MCP_DISABLE_PLUGINS` | `false` | Plugin mode kill-switch (set on the parent server). |
 
 ### Splunk credentials (env defaults)
+
+Stdio can use the configured Splunk credentials. Dedicated HTTP installations
+can use them by setting `MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS=true` when
+every authenticated caller is authorized to share that account.
 
 Header values from the AI client always win. The env vars below are used only when the client omits the corresponding header.
 

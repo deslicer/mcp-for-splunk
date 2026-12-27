@@ -138,11 +138,10 @@ def _first_non_empty_ci(headers: Mapping[str, str], names: tuple[str, ...]) -> s
 def extract_request_config(
     headers: Mapping[str, str] | None,
     settings: ITSIServerSettings,
+    *,
+    is_http_request: bool = False,
 ) -> ITSIRequestConfig:
-    """Build an :class:`ITSIRequestConfig` from the incoming request headers.
-
-    Defaults fall back to the server-level settings when a header is missing.
-    """
+    """Resolve the target and use a complete credential from a single source."""
 
     headers = headers or {}
 
@@ -170,17 +169,7 @@ def extract_request_config(
         )
     # Build the URL before copying operator credentials onto this request.
     SplunkEndpointUrl(scheme, host, port)
-    use_defaults = (
-        same_host(host, default_host)
-        and port == settings.default_splunk_port
-        and scheme == default_scheme
-    )
-    default_username = settings.default_splunk_username if use_defaults else None
-    default_password = settings.default_splunk_password if use_defaults else None
-    default_token = settings.default_splunk_token if use_defaults else None
-    default_session = settings.default_splunk_session_token if use_defaults else None
-
-    bearer_from_headers = _first_non_empty_ci(
+    splunk_token = _first_non_empty_ci(
         headers,
         (
             "X-Splunk-Token",
@@ -189,25 +178,35 @@ def extract_request_config(
             "X-Splunk-Auth-Token",
         ),
     )
-    splunk_token = bearer_from_headers or default_token
     if not splunk_token and _mcp_auth_disabled():
         bearer_from_auth = _extract_bearer_from_authorization(headers)
-        # ITSI is also a standalone distribution: do not import the parent server.
         if bearer_from_auth and not bearer_from_auth.startswith("local-db-"):
             splunk_token = bearer_from_auth
 
-    session_from_headers = _ci_get(headers, "X-Splunk-Session-Token")
-    splunk_session_token = (
-        session_from_headers.strip() if session_from_headers else None
-    ) or default_session
+    splunk_session_token = _first_non_empty_ci(headers, ("X-Splunk-Session-Token",))
+    splunk_username = _ci_get(headers, "X-Splunk-Username")
+    splunk_password = _ci_get(headers, "X-Splunk-Password")
+    caller_credentials = any((splunk_token, splunk_session_token, splunk_username, splunk_password))
+    if (
+        not caller_credentials
+        and (not is_http_request or settings.allow_http_server_credentials)
+        and same_host(host, default_host)
+        and port == settings.default_splunk_port
+        and scheme == default_scheme
+    ):
+        splunk_token = settings.default_splunk_token
+        splunk_session_token = settings.default_splunk_session_token
+        splunk_username = settings.default_splunk_username
+        splunk_password = settings.default_splunk_password
+
     tls_policy = TLSVerificationPolicy(settings.default_splunk_verify_ssl)
 
     cfg = ITSIRequestConfig(
         splunk_host=host,
         splunk_port=port,
         splunk_scheme=scheme,
-        splunk_username=_ci_get(headers, "X-Splunk-Username") or default_username,
-        splunk_password=_ci_get(headers, "X-Splunk-Password") or default_password,
+        splunk_username=splunk_username,
+        splunk_password=splunk_password,
         splunk_token=splunk_token,
         splunk_session_token=splunk_session_token,
         verify_ssl=tls_policy.resolve(_ci_get(headers, "X-Splunk-Verify-SSL")),
