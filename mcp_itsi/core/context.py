@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any
+
+from fastmcp.server.dependencies import get_http_request
+from starlette.requests import Request
 
 from mcp_itsi.client.http_client import ITSIClient
 from mcp_itsi.config.headers import ITSIRequestConfig, extract_request_config
 from mcp_itsi.config.settings import ITSIServerSettings, load_settings
-
-logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -30,29 +30,15 @@ class ITSICallContext:
         return ITSIClient(self.request_config, timeout=self.settings.request_timeout_seconds)
 
 
-def _request_headers_from_mcp_context(mcp_ctx: Any) -> dict[str, str]:
-    """Best-effort extraction of HTTP headers from a FastMCP context.
-
-    The function is defensive: when run in stdio mode there is no HTTP
-    request, so it falls back to an empty mapping.
-    """
+def _active_http_request(mcp_ctx: Any) -> Request | None:
+    request = getattr(getattr(mcp_ctx, "request_context", None), "request", None)
+    if isinstance(request, Request):
+        return request
     try:
-        from fastmcp.server.dependencies import get_http_headers
-
-        headers = get_http_headers(include_all=True) or {}
-        if headers:
-            return dict(headers)
-    except Exception:  # pragma: no cover - dependency absent or no http req
-        pass
-
-    try:
-        request = getattr(getattr(mcp_ctx, "request_context", None), "request", None)
-        if request is not None and hasattr(request, "headers"):
-            return dict(request.headers)
-    except Exception:  # pragma: no cover - depends on framework internals
-        pass
-
-    return {}
+        request = get_http_request()
+    except RuntimeError:
+        return None
+    return request if isinstance(request, Request) else None
 
 
 def build_call_context(
@@ -64,6 +50,7 @@ def build_call_context(
     Raises :class:`ValueError` when no Splunk host/credentials are available.
     """
     settings = settings or load_settings()
-    headers = _request_headers_from_mcp_context(mcp_ctx)
-    cfg = extract_request_config(headers, settings)
+    request = _active_http_request(mcp_ctx)
+    headers = dict(request.headers) if request is not None else {}
+    cfg = extract_request_config(headers, settings, is_http_request=request is not None)
     return ITSICallContext(request_config=cfg, settings=settings)

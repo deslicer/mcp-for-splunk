@@ -129,7 +129,11 @@ Send the same `X-Splunk-*` headers the parent project accepts. Optional `X-ITSI-
 | `X-Session-ID` | Optional client-defined session id (logging only). |
 | `Authorization: Bearer <token>` | Accepted **only** when `MCP_AUTH_DISABLED=true`. |
 
-Auth precedence is `bearer → session → username/password`. Env defaults (`SPLUNK_TOKEN`, `MCP_SPLUNK_TOKEN`, `SPLUNK_SESSION_TOKEN`, `MCP_SPLUNK_SESSION_TOKEN`, `SPLUNK_USERNAME` / `SPLUNK_PASSWORD`) are used when a header is missing.
+Auth precedence is `bearer → session → username/password`. Every HTTP
+tool call that connects to Splunk needs a complete credential in its
+request headers. Stdio can use the configured server credentials. Dedicated
+HTTP deployments may set `MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS=true`
+when every authenticated caller may use the same Splunk account.
 
 ### Example — Cursor / Claude Desktop with two ITSI tenants
 
@@ -186,6 +190,7 @@ All variables have safe defaults; everything below is optional.
 | `MCP_SERVER_TOKEN` | — | Shared bearer secret (min 32 chars) clients send as `Authorization: Bearer`. Standalone HTTP refuses to start without it unless auth is disabled. |
 | `MCP_AUTH_DISABLED` | `false` | Dev only: no MCP auth (loopback bind, or with `MCP_AUTH_DISABLED_ACK_INTERNAL_ONLY=true`). Enables `Authorization: Bearer` fallback for the Splunk credential. |
 | `MCP_ITSI_ENABLE_WRITES` | `false` | Registers create/update/delete/acknowledge/close/templatize tools. Read-only otherwise. |
+| `MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS` | `false` | Allow dedicated HTTP deployments to share server Splunk credentials across authenticated clients. |
 | `SPLUNK_HOST_ALLOWLIST` | — | Optional (enterprise/on-prem): private hosts allowed in `X-Splunk-Host` (hostnames, `*.suffix`, CIDRs). Public hosts are allowed without it. Server credentials only go to `SPLUNK_HOST`. |
 | `SPLUNK_HOST` / `SPLUNK_PORT` / `SPLUNK_SCHEME` | — | Default Splunk endpoint when the client omits the headers. |
 | `SPLUNK_USERNAME` / `SPLUNK_PASSWORD` | — | Default basic-auth credentials. |

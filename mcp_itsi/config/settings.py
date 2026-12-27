@@ -76,6 +76,7 @@ class ITSIServerSettings:
     default_itsi_version: str = "vLatest"
 
     request_timeout_seconds: float = 30.0
+    allow_http_server_credentials: bool = False
 
 
 def load_settings() -> ITSIServerSettings:
@@ -114,4 +115,7 @@ def load_settings() -> ITSIServerSettings:
         default_itsi_user_ns=os.getenv("ITSI_USER_NS", "nobody"),
         default_itsi_version=os.getenv("ITSI_API_VERSION", "vLatest"),
         request_timeout_seconds=float(os.getenv("ITSI_REQUEST_TIMEOUT", "30")),
+        allow_http_server_credentials=(
+            os.getenv("MCP_HTTP_ALLOW_SERVER_SPLUNK_CREDENTIALS", "").strip().lower() == "true"
+        ),
     )
