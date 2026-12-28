@@ -15,6 +15,7 @@ from splunklib import client as spl_client
 
 from mcp_server_for_splunk.core.base import BaseTool, ToolMetadata
 from mcp_server_for_splunk.core.search_errors import SearchStage, search_error_fields
+from mcp_server_for_splunk.core.security import QuerySecurityError, validate_search_query
 from mcp_server_for_splunk.core.splunk_errors import safe_error_message
 from mcp_server_for_splunk.core.splunk_job_results_page import (
     JOB_TTL_SECONDS,
@@ -296,6 +297,23 @@ class ExecuteSavedSearch(BaseTool):
         start_time: float,
         mode: str,
     ) -> dict[str, Any]:
+        # Inspect the resolved, namespace-specific definition before dispatch.
+        # Splunk still enforces the execution role and resolves the name at dispatch.
+        query = saved_search.content.get("search")
+        if not isinstance(query, str) or not query.strip():
+            return self.format_error_response(
+                "Saved search has no readable SPL",
+                saved_search_name=saved_search.name,
+                **search_error_fields(None, "pre_execution", error_code="invalid_saved_search"),
+            )
+        try:
+            validate_search_query(query)
+        except QuerySecurityError as exc:
+            return self.format_error_response(
+                str(exc),
+                saved_search_name=saved_search.name,
+                **search_error_fields(exc, "pre_execution", error_code="query_rejected"),
+            )
         stage: SearchStage = "job_creation"
         job_id = None
         try:

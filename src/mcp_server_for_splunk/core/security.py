@@ -47,6 +47,14 @@ class SPLQueryValidator:
     Note: Index access and subsearch permissions are handled by Splunk RBAC.
     """
 
+    # These commands can execute a different pipeline at runtime. Check command
+    # positions, including nested searches, so ordinary field values still work.
+    DYNAMIC_COMMANDS = frozenset({"map", "savedsearch", "foreach"})
+    _DYNAMIC_COMMAND = re.compile(
+        r"(?:^|[|\[])\s*(" + "|".join(sorted(DYNAMIC_COMMANDS)) + r")\b",
+        re.IGNORECASE,
+    )
+
     FORBIDDEN_COMMANDS = {
         # Data modification - dangerous regardless of RBAC
         "collect",
@@ -101,7 +109,6 @@ class SPLQueryValidator:
             if strict:
                 raise QuerySecurityError(violation)
 
-        # Check forbidden commands
         cmd_violations = self._check_forbidden_commands(query)
         violations.extend(cmd_violations)
         if strict and cmd_violations:
@@ -119,6 +126,22 @@ class SPLQueryValidator:
         """Check for forbidden SPL commands that could cause damage."""
         violations = []
         query_lower = query.lower()
+        # SPL macro expansion can change the pipeline before execution. Treat
+        # backticks conservatively, including inside quotes or nested searches.
+        dynamic = self._DYNAMIC_COMMAND.search(query)
+        construct = dynamic.group(1).lower() if dynamic else None
+        if "`" in query:
+            construct = "macro expansion"
+        if construct:
+            violations.append(
+                SecurityViolation(
+                    violation_type=SecurityViolationType.FORBIDDEN_COMMAND,
+                    message=f"Dynamic SPL is disabled: {construct}",
+                    query_snippet="",
+                    severity="high",
+                    remediation="Submit a static search without runtime expansion",
+                )
+            )
         for cmd in self.forbidden_commands:
             if re.search(r"\b" + re.escape(cmd) + r"\b", query_lower):
                 violations.append(
@@ -157,9 +180,10 @@ class SPLQueryValidator:
         return ("..." if start > 0 else "") + snippet + ("..." if end < len(text) else "")
 
     def sanitize_query(self, query: str) -> str:
-        """Prepare query by adding search command if needed."""
+        """Validate first, then add the search command when needed."""
+        self.validate_query(query)
         query = query.strip()
-        if not query.lower().startswith(("search ", "| ")):
+        if not query.startswith("|") and not re.match(r"search(?:\s|$)", query, re.IGNORECASE):
             query = f"search {query}"
         return query
 
@@ -174,7 +198,6 @@ def validate_search_query(query: str, strict: bool = True) -> tuple[bool, list[S
 
 def sanitize_search_query(query: str) -> str:
     """Sanitize and validate a Splunk search query."""
-    _default_validator.validate_query(query, strict=True)
     return _default_validator.sanitize_query(query)
 
 
@@ -183,6 +206,9 @@ def get_security_config() -> dict[str, Any]:
     return {
         "max_query_length": _default_validator.max_query_length,
         "max_pipe_depth": _default_validator.max_pipe_depth,
-        "forbidden_commands": list(_default_validator.forbidden_commands),
+        "forbidden_commands": sorted(
+            _default_validator.forbidden_commands | SPLQueryValidator.DYNAMIC_COMMANDS
+        ),
+        "allow_macro_expansion": False,
         "note": "Index access controlled by Splunk RBAC",
     }

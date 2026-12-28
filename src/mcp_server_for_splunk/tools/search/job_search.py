@@ -11,6 +11,7 @@ from fastmcp import Context
 from mcp_server_for_splunk.core.base import BaseTool, ToolMetadata
 from mcp_server_for_splunk.core.list_paging import PaginationError, clamp_search_page_size
 from mcp_server_for_splunk.core.search_errors import SearchStage, search_error_fields
+from mcp_server_for_splunk.core.security import QuerySecurityError
 from mcp_server_for_splunk.core.splunk_errors import safe_error_message
 from mcp_server_for_splunk.core.splunk_job_results_page import (
     JOB_TTL_SECONDS,
@@ -46,7 +47,7 @@ class JobSearch(BaseTool):
             "count/max_results of 0 is treated as the default page size (50), max 100.\n"
             "Security: results are constrained by the authenticated user's permissions.\n\n"
             "Args:\n"
-            "    query (str): The Splunk search query (SPL) to execute. Can be any valid SPL command"
+            "    query (str): A static Splunk search query (SPL) to execute "
             "                or pipeline. Supports complex searches with transforming commands, joins,"
             "                and subsearches. Examples: 'index=* | stats count by sourcetype',"
             "                'search error | eval severity=case(...)'"
@@ -75,6 +76,13 @@ class JobSearch(BaseTool):
         max_results: int | None = None,
         offset: int = 0,
     ) -> dict[str, Any]:
+        try:
+            query = sanitize_search_query(query)
+        except QuerySecurityError as exc:
+            return self.format_error_response(
+                str(exc),
+                **search_error_fields(exc, "pre_execution", error_code="query_rejected"),
+            )
         log_tool_execution(
             "run_splunk_search", query=query, earliest_time=earliest_time, latest_time=latest_time
         )
@@ -89,7 +97,6 @@ class JobSearch(BaseTool):
                 **search_error_fields(None, "pre_execution", error_code=availability.error_code),
             )
 
-        query = sanitize_search_query(query)
         page_size = clamp_search_page_size(count, max_results, max_count=SEARCH_PAGE_MAX)
 
         self.logger.info(f"Starting normal search with query: {query}")

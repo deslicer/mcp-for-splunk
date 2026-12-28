@@ -8,15 +8,10 @@ import base64
 import logging
 from typing import Any
 
+from mcp_server_for_splunk.core.security import sanitize_search_query as _secure_sanitize
+from mcp_server_for_splunk.core.security import validate_search_query as _secure_validate
+
 logger = logging.getLogger(__name__)
-
-try:
-    from mcp_server_for_splunk.core.security import sanitize_search_query as _secure_sanitize
-    from mcp_server_for_splunk.core.security import validate_search_query as _secure_validate
-
-    _SECURITY_AVAILABLE = True
-except ImportError:
-    _SECURITY_AVAILABLE = False
 
 
 def extract_client_config_from_headers(headers: dict) -> dict | None:
@@ -211,13 +206,7 @@ def sanitize_search_query(query: str) -> str:
     Raises:
         QuerySecurityError: If the query contains security violations
     """
-    if _SECURITY_AVAILABLE:
-        return _secure_sanitize(query)
-
-    query = query.strip()
-    if not query.lower().startswith(("search ", "| ")):
-        query = f"search {query}"
-    return query
+    return _secure_sanitize(query)
 
 
 def validate_search_query(query: str, strict: bool = True) -> tuple[bool, list]:
@@ -231,9 +220,7 @@ def validate_search_query(query: str, strict: bool = True) -> tuple[bool, list]:
     Returns:
         Tuple of (is_valid, violations_list)
     """
-    if _SECURITY_AVAILABLE:
-        return _secure_validate(query, strict=strict)
-    return True, []
+    return _secure_validate(query, strict=strict)
 
 
 def validate_time_range(earliest_time: str, latest_time: str) -> tuple[bool, str]:

@@ -15,19 +15,16 @@ In response to **Splunk Security Advisory SVD-2025-1210 (CVE-2025-20381)**, we d
 ## 📦 What's New
 
 ### 1. **SPL Query Security** (`src/mcp_server_for_splunk/core/security.py`)
-- ✅ Blocks subsearch injection attacks `[ search ... ]`
-- ✅ Command allowlisting (blocks dangerous commands)
-- ✅ Protected index access controls (`_audit`, `_internal`, etc.)
-- ✅ Query complexity limits
-- ✅ Suspicious pattern detection
+The validator rejects dynamic SPL commands (`map`, `savedsearch` and
+`foreach`) and backticks used for macro expansion. It also checks the
+existing forbidden commands, query length and pipeline depth. Job and
+one-shot searches return `query_rejected` before connecting to Splunk.
+The named saved-search tool checks the resolved definition before dispatch
+and refuses an unreadable definition.
 
-```python
-from mcp_server_for_splunk.core.security import sanitize_search_query
-
-# This will raise an exception now:
-malicious = "index=main [ search index=_audit ]"
-sanitize_search_query(malicious)  # ❌ QuerySecurityException!
-```
+Keep Splunk roles restricted to the required indexes, commands and saved
+searches. The server still resolves saved searches by name at dispatch.
+The local checks cannot enforce the final command graph or permissions.
 
 ### 2. **Security Monitoring** (`src/mcp_server_for_splunk/core/security_monitoring.py`)
 - ✅ Rate limiting per client
@@ -107,30 +104,12 @@ MCP_SIEM_EXPORT=false
 
 ## 🔒 What's Protected
 
-### ❌ These are NOW BLOCKED:
+### Query restrictions
 
-1. **Subsearch Injection**
-   ```spl
-   index=main [ search index=_audit ]  # ❌ BLOCKED
-   ```
-
-2. **Dangerous Commands**
-   ```spl
-   index=main | collect index=attacker  # ❌ BLOCKED
-   index=main | outputlookup data.csv   # ❌ BLOCKED
-   | rest /services/server/info         # ❌ BLOCKED
-   ```
-
-3. **Internal Index Access**
-   ```spl
-   index=_audit action=search           # ❌ BLOCKED
-   index=_internal source=*splunkd*     # ❌ BLOCKED
-   ```
-
-4. **Excessive Complexity**
-   ```spl
-   # Query with >10 pipes or >10000 chars  # ❌ BLOCKED
-   ```
+- Use static pipelines. Dynamic commands and backtick delimiters are
+  rejected, including inside subsearches.
+- Use at most 50 pipe characters and 50,000 characters per query by default.
+- Splunk RBAC controls access to indexes and static subsearches.
 
 ### ✅ These STILL WORK:
 
@@ -239,7 +218,7 @@ CEF:0|MCP-Splunk|MCP-Server|1.0|injection_attempt|Subsearch detected|8|src=192.1
 **After**: ✅ Comprehensive security protection
 
 **What Changed**:
-- 🛡️ Query validation with subsearch blocking
+- 🛡️ Query validation with dynamic command restrictions
 - 📊 Real-time security monitoring
 - 🤖 Automated security scanning (7 tools)
 - 🔄 Automated dependency updates

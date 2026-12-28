@@ -7,6 +7,7 @@ Index access and subsearches are handled by Splunk RBAC.
 
 import pytest
 
+from mcp_server_for_splunk.core import utils
 from mcp_server_for_splunk.core.security import (
     QuerySecurityError,
     SecurityViolationType,
@@ -42,6 +43,57 @@ class TestForbiddenCommands:
         for query in queries:
             valid, violations = validate_search_query(query, strict=False)
             assert valid, f"Query should be valid: {query}"
+
+
+class TestDynamicCommands:
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "| map",
+            "index=main | MAP",
+            "index=main | savedsearch report",
+            "index=main | foreach field",
+            "index=main | append [ | savedsearch report ]",
+            "index=main | \n  map",
+            "index=main `report_filter`",
+            "index=main | search `report_filter`",
+        ],
+    )
+    def test_dynamic_searches_are_rejected_by_all_validators(self, query):
+        for validate in (validate_search_query, utils.validate_search_query):
+            valid, violations = validate(query, strict=False)
+            assert not valid
+            assert violations[0].violation_type == SecurityViolationType.FORBIDDEN_COMMAND
+            assert not violations[0].query_snippet
+            with pytest.raises(QuerySecurityError):
+                validate(query)
+        for sanitize in (
+            sanitize_search_query,
+            utils.sanitize_search_query,
+            SPLQueryValidator().sanitize_query,
+        ):
+            with pytest.raises(QuerySecurityError):
+                sanitize(query)
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "index=map | stats count by savedsearch",
+            'index=main | eval label="map" | stats count',
+            "index=main | append [search index=web | stats count]",
+            "|makeresults | stats count",
+        ],
+    )
+    def test_static_queries_remain_available(self, query):
+        assert validate_search_query(query) == (True, [])
+        assert sanitize_search_query(query) == (
+            query if query.startswith("|") else f"search {query}"
+        )
+
+    def test_config_exposes_dynamic_limits(self):
+        config = get_security_config()
+        assert {"map", "savedsearch", "foreach"} <= set(config["forbidden_commands"])
+        assert config["allow_macro_expansion"] is False
 
 
 class TestComplexityLimits:

@@ -11,6 +11,7 @@ from fastmcp import Context
 from mcp_server_for_splunk.core.base import ToolMetadata
 from mcp_server_for_splunk.core.list_paging import clamp_search_page_size
 from mcp_server_for_splunk.core.search_errors import SearchStage, search_error_fields
+from mcp_server_for_splunk.core.security import QuerySecurityError
 from mcp_server_for_splunk.core.splunk_errors import safe_error_message
 from mcp_server_for_splunk.core.splunk_job_results_page import (
     JOB_TTL_SECONDS,
@@ -42,7 +43,7 @@ class OneshotSearch(JobSearch):
             "Prefer run_splunk_search for long-running queries.\n\n"
             "If has_more is true, call get_search_job_results with job_id and offset=next_offset.\n\n"
             "Args:\n"
-            "    query (str): SPL to execute\n"
+            "    query (str): Static SPL to execute without dynamic commands or macro expansion\n"
             "    earliest_time (str, optional): Start time (default '-15m')\n"
             "    latest_time (str, optional): End time (default 'now')\n"
             "    count (int, optional): Page size 1-100 (default 50; 0 uses default)\n"
@@ -65,6 +66,13 @@ class OneshotSearch(JobSearch):
         offset: int = 0,
     ) -> dict[str, Any]:
         page_size = _resolve_page_size(count, max_results)
+        try:
+            query = sanitize_search_query(query)
+        except QuerySecurityError as exc:
+            return self.format_error_response(
+                str(exc),
+                **search_error_fields(exc, "pre_execution", error_code="query_rejected"),
+            )
         log_tool_execution(
             "run_oneshot_search",
             query=query,
@@ -85,7 +93,6 @@ class OneshotSearch(JobSearch):
                 **search_error_fields(None, "pre_execution", error_code=availability.error_code),
             )
 
-        query = sanitize_search_query(query)
         await ctx.info(f"Executing bounded search: {query}")
         start_time = time.time()
         stage: SearchStage = "job_creation"
