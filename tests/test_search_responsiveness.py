@@ -192,6 +192,20 @@ def test_splunk_sdk_connections_have_a_finite_timeout(monkeypatch, verify):
     assert connect.call_args.kwargs["handler"] is handler.return_value
 
 
+@pytest.mark.parametrize("query", [None, "", "index=main | map", "`report_filter`"])
+@pytest.mark.parametrize("mode", ["oneshot", "job"])
+async def test_saved_search_requires_static_readable_definition(query, mode):
+    saved = Mock(name="saved", content={"search": query})
+    saved.name = "report"
+    tool = ExecuteSavedSearch("execute_saved_search", "test")
+    execute = tool._execute_oneshot if mode == "oneshot" else tool._execute_job
+    result = await execute(SimpleNamespace(), saved, {}, 50, 0)
+    assert result["status"] == "error"
+    assert result["execution_stage"] == "pre_execution"
+    assert result["search_started"] is False
+    saved.dispatch.assert_not_called()
+
+
 @pytest.mark.parametrize("mode", ["oneshot", "job"])
 async def test_saved_search_returns_running_job_without_blocking(mode, monkeypatch):
     monkeypatch.setenv("MCP_SEARCH_WAIT_SECONDS", "0")
@@ -199,7 +213,7 @@ async def test_saved_search_returns_running_job_without_blocking(mode, monkeypat
     job = Mock(sid="saved.sid")
     job.is_done.return_value = False
     job.content = {"isDone": "0", "isFailed": "0"}
-    saved = Mock()
+    saved = Mock(content={"search": "search index=main | stats count"})
     saved.name = "slow saved search"
 
     def dispatch(**kwargs):
@@ -270,7 +284,7 @@ async def test_saved_search_timeout_preserves_dispatch_outcome(stage, monkeypatc
     job = Mock(sid="known-sid")
     job.is_done.return_value = True
     job.content = {"isDone": "1", "isFailed": "0"}
-    saved = Mock()
+    saved = Mock(content={"search": "search index=main | stats count"})
     saved.name = "report"
     saved.dispatch.return_value = job
     error = TimeoutError("Splunk stalled")

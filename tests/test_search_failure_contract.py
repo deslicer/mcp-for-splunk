@@ -67,6 +67,19 @@ def fail_availability(search, monkeypatch, error):
     monkeypatch.setattr(splunk_client, "get_splunk_service", Mock(side_effect=error))
 
 
+@pytest.mark.parametrize("query", ["index=main | map", "| savedsearch report", "`report_filter`"])
+async def test_dynamic_query_is_rejected_before_connection(search, monkeypatch, query):
+    check = Mock()
+    monkeypatch.setattr(search.tool, "check_splunk_availability", check)
+    result = await search.tool.execute(search.ctx, query=query)
+    assert result["status"] == "error"
+    assert result["error_code"] == "query_rejected"
+    assert result["execution_stage"] == "pre_execution"
+    assert result["search_started"] is False
+    check.assert_not_called()
+    search.service.jobs.create.assert_not_called()
+
+
 async def test_certificate_failure_before_dispatch(search, monkeypatch):
     fail_availability(search, monkeypatch, certificate_failure())
     result = await search.tool.execute(search.ctx, query="index=main")
